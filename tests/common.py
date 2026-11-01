@@ -1,0 +1,381 @@
+"""Shared setup and reference models for the vector engine tests.
+
+Each test runs the built program (build/VECDEMO.PRG, with labels from .sym) in
+the emulator's headless testbench mode, calls engine routines directly, reads
+back memory and VRAM, and compares the results with the models below. The models
+reproduce the engine's integer arithmetic exactly, so most comparisons are
+bit-for-bit; geometric checks against exact maths are done separately.
+"""
+import math
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJECT = os.path.dirname(HERE)
+BUILD = os.path.join(PROJECT, 'build')
+EMU_DIR = os.environ.get('X16EMU_DIR', os.path.normpath(os.path.join(PROJECT, '..', 'x16-emulator')))
+sys.path.insert(0, os.path.join(EMU_DIR, 'testbench'))
+from testbench import X16TestBench  # noqa: E402
+
+
+def _constant(name):
+    """Read an assembly-time constant (e.g. SCREEN_W) from lib/src/vex_config.inc."""
+    text = open(os.path.join(PROJECT, 'lib', 'src', 'vex_config.inc')).read()
+    return int(re.search(r'^' + name + r'\s*=\s*(\d+)', text, re.M).group(1))
+
+
+W = _constant('SCREEN_W')
+H = _constant('SCREEN_H')
+MAXREC = _constant('MAXREC')
+MAXVERTS = _constant('MAXVERTS')
+MAXSTRIP = _constant('MAXSTRIP')
+VSLOTS = _constant('VSLOTS')
+LV_SLOTS = (VSLOTS, VSLOTS + 1)          # draw_line's (and clip_line's output) vertex slots
+SIN = [round(127 * math.sin(2 * math.pi * a / 256)) for a in range(256)]
+RECORD_FIELDS = ['inc0', 'al', 'am', 'ah', 'sl', 'sh', 'el', 'eh', 'col']
+
+SCAN, COPY = 0x9000, 0x9040              # tests/helpers.s (built to build/helpers.bin)
+COUNT, PAGES, COPYBUF = 0x8F00, 0x8F02, 0x5000
+HASH_FN, HASH = 0x9080, 0x8F04            # VRAM hash helper and its result (tests/helpers.s)
+
+
+def s16(v):
+    return v - 65536 if v & 0x8000 else v
+
+
+class Machine:
+    """The emulator with the program loaded and video initialised."""
+
+    def __init__(self, prg=None, sym=None, init=True):
+        prg = prg or os.environ.get('TEST_PRG', os.path.join(BUILD, 'VECDEMO.PRG'))
+        sym = sym or os.environ.get('TEST_SYM', os.path.join(BUILD, 'VECDEMO.sym'))
+        self.L = {}
+        for line in open(sym):
+            _, addr, name = line.split()
+            self.L[name[1:]] = int(addr, 16)
+        self.e = X16TestBench(os.path.join(EMU_DIR, 'build', 'x16emu'),
+                              ['-rom', os.path.join(EMU_DIR, 'build', 'rom.bin')])
+        self.e.waitReady()
+        data = open(prg, 'rb').read()
+        load = data[0] | data[1] << 8
+        for i, b in enumerate(data[2:]):
+            self.e.setMemory(load + i, b)
+        for i, b in enumerate(open(os.path.join(BUILD, 'helpers.bin'), 'rb').read()):
+            self.e.setMemory(SCAN + i, b)
+        if init:
+            self.call('save_state')
+            self.call('init_video')
+
+    def m(self, addr, value):
+        self.e.setMemory(addr, value & 255)
+
+    def g(self, addr):
+        return self.e.getMemory(addr)
+
+    def set16(self, name, value):
+        self.m(self.L[name], value)
+        self.m(self.L[name] + 1, value >> 8)
+
+    def call(self, name_or_addr, x=None, y=None, timeout=20):
+        if x is not None:
+            self.e.setX(x)
+        if y is not None:
+            self.e.setY(y)
+        addr = self.L[name_or_addr] if isinstance(name_or_addr, str) else name_or_addr
+        self.e.run(addr, timeout=timeout)
+
+    # --- VRAM read-back (through tests/helpers.s) ---
+    def _vram_ptr(self, addr):
+        self.m(0x9F25, 2 << 1)                       # DCSEL 2: FX off for plain reads
+        self.m(0x9F29, 0)
+        self.m(0x9F25, 0)
+        self.m(0x9F20, addr)
+        self.m(0x9F21, addr >> 8)
+        self.m(0x9F22, 0x10 | (addr >> 16))
+
+    def buffer_base(self):
+        return self.g(self.L['draw_base']) << 8
+
+    def vram_hash(self, addr, pages):
+        """(hash, sum) of `pages` pages of VRAM from addr, computed by tests/helpers.s."""
+        self._vram_ptr(addr)
+        self.m(PAGES, pages)
+        self.call(HASH_FN)
+        return (self.g(HASH) | self.g(HASH + 1) << 8, self.g(HASH + 2) | self.g(HASH + 3) << 8)
+
+    def nonzero_in_buffer(self):
+        """Number of non-zero bytes in the whole draw buffer."""
+        self._vram_ptr(self.buffer_base())
+        self.call(SCAN)
+        return self.g(COUNT) | self.g(COUNT + 1) << 8
+
+    def read_rows(self, y0, nrows):
+        """Copy nrows bitmap rows from y0 to RAM; returns pixel(x, y) -> colour."""
+        self._vram_ptr(self.buffer_base() + y0 * 160)
+        self.m(PAGES, (nrows * 160 + 255) // 256)
+        self.call(COPY)
+
+        def pixel(x, y):
+            b = self.g(COPYBUF + (y - y0) * 160 + x // 2)
+            return b >> 4 if x % 2 == 0 else b & 15
+        return pixel
+
+    def record(self, index):
+        """Line record `index` of the current buffer, as a dict of fields."""
+        i = index + MAXREC * self.g(self.L['curbuf'])
+        return {f: self.g(self.L['lr_' + f] + i) for f in RECORD_FIELDS}
+
+    def set_triangle(self, xs, ys, color):
+        for i in range(3):
+            self.m(self.L['tx'] + i, xs[i])
+            self.m(self.L['txh'] + i, xs[i] >> 8)
+            self.m(self.L['ty'] + i, ys[i])
+            self.m(self.L['tyh'] + i, ys[i] >> 8)
+        self.m(self.L['tcolor'], color)
+
+
+# --- line records (line_core) ---
+def line_record(x0, y0, x1, y1, base, color, plot_end):
+    """The record line_core makes for x0,y0 -> x1,y1 (both on screen)."""
+    if x1 < x0:
+        x0, y0, x1, y1 = x1, y1, x0, y0
+    dx, dy = x1 - x0, y1 - y0
+    ady = abs(dy)
+    ystep = 0xD8 if dy < 0 else 0xD0
+    if dx >= ady:
+        inc1, inc0, major, minor = 0x04, ystep, dx, ady
+    else:
+        inc1, inc0, major, minor = ystep, 0x04, ady, dx
+    if minor == major:
+        slope = 512
+    elif major <= 16:
+        slope = (minor * 1024 + major) // (2 * major)                     # slope_small table
+    else:
+        slope = ((minor << 6) * (((1 << 19) + major // 2) // major) + 0x8000) >> 16  # reciprocal
+    addr = base * 256 + y0 * 160 + x0 // 2
+    entry = plot_end - 3 * (major + 1)
+    return dict(inc0=inc0, al=addr & 255, am=(addr >> 8) & 255,
+                ah=(addr >> 16) | (x0 & 1) << 1 | inc1,
+                sl=slope & 255, sh=slope >> 8, el=entry & 255, eh=entry >> 8, col=color)
+
+
+# --- clipping (clip_line) ---
+def outcode(x, y):
+    c = 1 if x < 0 else 2 if x >= W else 0
+    return c | (4 if y < 0 else 8 if y >= H else 0)
+
+
+def clip(p0, p1):
+    """clip_line's result: the on-screen ends of p0 -> p1, or None."""
+    p = [list(p0), list(p1)]
+    while True:
+        c = [outcode(*p[0]), outcode(*p[1])]
+        if not (c[0] | c[1]):
+            return p
+        if c[0] & c[1]:
+            return None
+        i = 0 if c[0] else 1
+        j = 1 - i
+        e = c[i] & -c[i]
+        u = 0 if e in (1, 2) else 1
+        v = 1 - u
+        ub = {1: 0, 2: W - 1, 4: 0, 8: H - 1}[e]
+        n, du = ub - p[i][u], p[j][u] - p[i][u]
+        if du < 0:
+            n, du = -n, -du
+        dv = p[j][v] - p[i][v]
+        q = (abs(dv) * n + (du >> 1)) // du
+        p[i][v] += -q if dv < 0 else q
+        p[i][u] = ub
+
+
+def segment_reaches_box(p0, p1, margin=0.0):
+    """Exact (Liang-Barsky): does the segment reach the screen grown by margin?"""
+    (x0, y0), (x1, y1) = p0, p1
+    dx, dy = x1 - x0, y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x0 + margin), (dx, W - 1 + margin - x0),
+                 (-dy, y0 + margin), (dy, H - 1 + margin - y0)):
+        if p == 0:
+            if q < 0:
+                return False
+        else:
+            r = q / p
+            if p < 0:
+                t0 = max(t0, r)
+            else:
+                t1 = min(t1, r)
+    return t0 <= t1
+
+
+def distance_to_line(pt, p0, p1):
+    (x0, y0), (x1, y1) = p0, p1
+    length = math.hypot(x1 - x0, y1 - y0)
+    if length == 0:
+        return math.hypot(pt[0] - x0, pt[1] - y0)
+    return abs((x1 - x0) * (y0 - pt[1]) - (x0 - pt[0]) * (y1 - y0)) / length
+
+
+# --- triangles (draw_triangle, draw_triangle_wire) ---
+def front_facing(xs, ys):
+    """Counter-clockwise on screen (y grows downwards): negative signed area."""
+    return (xs[1] - xs[0]) * (ys[2] - ys[0]) - (xs[2] - xs[0]) * (ys[1] - ys[0]) < 0
+
+
+def _tslope(dx, dy):
+    q = (abs(dx) * 256 + dy // 2) // dy
+    x32 = 0
+    if q >= 0x4000:
+        q, x32 = (q + 16) >> 5, 0x80
+    if dx < 0:
+        q = -q & 0xFFFF
+    return q & 0xFF, ((q >> 8) & 0x7F) | x32
+
+
+def _increment(lo, hi):
+    """Decode an FX increment register pair (as the emulator does)."""
+    v = ((hi & 0x7F) << 15) + (lo << 7)
+    if hi & 0x40:
+        v -= 1 << 22
+    return v << 5 if hi & 0x80 else v
+
+
+def triangle_pixels(xs, ys):
+    """The pixels draw_triangle fills (its setup and the FX polygon filler), or
+    None if it is culled."""
+    if not front_facing(xs, ys):
+        return None
+    top = min(ys)
+    k = next(i for i in range(3) if ys[i] == top and ys[(i + 1) % 3] != top)
+    vx = [xs[(k + i) % 3] for i in range(3)]
+    vy = [ys[(k + i) % 3] for i in range(3)]
+    pixels = set()
+    left = _increment(*_tslope(vx[1] - vx[0], vy[1] - vy[0]))
+    right = _increment(*_tslope(vx[2] - vx[0], vy[2] - vy[0])) if vy[2] != vy[0] else 0
+    pos = {'x1': (vx[0] << 16) | 0x8000, 'x2': (vx[0] << 16) | 0x8000, 'y': vy[0]}
+
+    def rows(n):
+        for _ in range(n):
+            pos['x1'] += left
+            pos['x2'] += right
+            length = (pos['x2'] >> 16) - (pos['x1'] >> 16)
+            if 0 < length < 768:
+                for x in range(pos['x1'] >> 16, (pos['x1'] >> 16) + length):
+                    pixels.add((x, pos['y']))
+            pos['x1'] += left
+            pos['x2'] += right
+            pos['y'] += 1
+
+    rows(min(vy[1], vy[2]) - vy[0])
+    if vy[1] < vy[2]:
+        left = _increment(*_tslope(vx[2] - vx[1], vy[2] - vy[1]))
+        pos['x1'] = (vx[1] << 16) | 0x8000
+        rows(vy[2] - vy[1])
+    elif vy[2] < vy[1]:
+        right = _increment(*_tslope(vx[1] - vx[2], vy[1] - vy[2]))
+        pos['x2'] = (vx[2] << 16) | 0x8000
+        rows(vy[1] - vy[2])
+    return pixels
+
+
+def edge_distance(pixel, xs, ys):
+    """Horizontal distance from a pixel's centre to the nearest triangle edge."""
+    cx, cy = pixel[0] + 0.5, pixel[1] + 0.5
+    best = math.inf
+    for i in range(3):
+        ax, ay, bx, by = xs[i], ys[i], xs[(i + 1) % 3], ys[(i + 1) % 3]
+        if ay != by and min(ay, by) <= cy <= max(ay, by):
+            best = min(best, abs(cx - (ax + (bx - ax) * (cy - ay) / (by - ay))))
+    return best
+
+
+def ideal_triangle_pixels(xs, ys):
+    """Pixels whose centres are inside (or on the edge of) a CCW-on-screen triangle."""
+    pixels = set()
+    for py in range(min(ys), max(ys) + 1):
+        for px in range(min(xs), max(xs) + 1):
+            cx, cy = px + 0.5, py + 0.5
+            if all((xs[(i + 1) % 3] - xs[i]) * (cy - ys[i]) - (ys[(i + 1) % 3] - ys[i]) * (cx - xs[i]) <= 0
+                   for i in range(3)):
+                pixels.add((px, py))
+    return pixels
+
+
+# --- 3D: perspective projection and near-plane clipping ---
+FOCAL, Z_NEAR = 200, 32                         # as in gen_tables.py
+
+
+def project(x, y, z):
+    inv = round(FOCAL * 4096 / max(z, Z_NEAR))
+    return [W // 2 + ((x * 16 * inv + 0x8000) >> 16), H // 2 + ((y * 16 * inv + 0x8000) >> 16)]
+
+
+def near_point(b, f):
+    """Where the edge from b (behind the near plane) to f (in front) crosses it."""
+    n, du = Z_NEAR - b[2], f[2] - b[2]
+    out = []
+    for k in (0, 1):
+        dv = f[k] - b[k]
+        q = (abs(dv) * n + du // 2) // du
+        out.append(b[k] + (q if dv >= 0 else -q))
+    return project(out[0], out[1], Z_NEAR)
+
+
+def area(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+
+
+def facing3d(pts, front, proj, tri):
+    """facing3d: a triangle wholly in front of the near plane uses its winding
+    on screen; one crossing it, the winding of the first three vertices of its
+    part in front; one wholly behind is not drawn."""
+    a, b, c = tri
+    if all(front[v] for v in tri):
+        return area(proj[a], proj[b], proj[c]) < 0
+    if not any(front[v] for v in tri):
+        return False
+    poly = []
+    for k in range(3):
+        v, w = tri[k], tri[(k + 1) % 3]
+        if front[v]:
+            poly.append(proj[v])
+        if front[v] != front[w]:
+            poly.append(near_point(pts[w], pts[v]) if front[v] else near_point(pts[v], pts[w]))
+    return area(*poly[:3]) < 0
+
+
+def edge3d_ends(pts, front, proj, i, j):
+    """The 2D ends of the 3D edge i-j: an end behind the near plane is replaced
+    by its crossing point; None if both are behind."""
+    if front[i] and front[j]:
+        return proj[i], proj[j]
+    if front[i]:
+        return proj[i], near_point(pts[j], pts[i])
+    if front[j]:
+        return near_point(pts[i], pts[j]), proj[j]
+    return None
+
+
+def projected(pts):
+    front = [p[2] >= Z_NEAR for p in pts]
+    return front, [project(*p) if front[i] else None for i, p in enumerate(pts)]
+
+
+class Result:
+    """Counts failures, keeping the first few messages."""
+
+    def __init__(self, name):
+        self.name, self.failures, self.messages = name, 0, []
+
+    def fail(self, case, errors):
+        self.failures += 1
+        if len(self.messages) < 5:
+            self.messages.append(f'{case}: {"; ".join(errors[:3])}')
+
+    def report(self, summary):
+        status = 'PASS' if self.failures == 0 else 'FAIL'
+        print(f'{status}  {self.name}: {summary}, {self.failures} failures')
+        for msg in self.messages:
+            print(f'        {msg}')
+        return self.failures == 0

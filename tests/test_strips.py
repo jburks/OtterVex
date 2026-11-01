@@ -1,0 +1,156 @@
+"""draw_strip / draw_strip_wire: triangle i uses vertices i, i+1, i+2, with the
+first two swapped on odd triangles, and back-face culling applies.
+
+- A band authored with its first triangle counter-clockwise draws every edge
+  (2n - 3 for n vertices); the same band with each vertex pair swapped draws none.
+- Filled strips: pixels equal the union of the per-triangle model, nothing is
+  written outside, and begin_frame erases them.
+- Wireframe strips (including ones reaching off screen): each edge is drawn
+  once, if a triangle that has it faces front, and every line record matches
+  the clipping and line-record models, in the routine's order.
+"""
+import random
+
+from common import Machine, Result, W, H, clip, front_facing, line_record, triangle_pixels
+
+
+def strip_triangles(pts):
+    """The strip's triangles in drawing order, odd ones with the first two swapped."""
+    tris = []
+    for i in range(len(pts) - 2):
+        a, b, c = (i + 1, i, i + 2) if i % 2 else (i, i + 1, i + 2)
+        tris.append(([pts[a][0], pts[b][0], pts[c][0]], [pts[a][1], pts[b][1], pts[c][1]]))
+    return tris
+
+
+def set_strip(mc, pts, color):
+    L = mc.L
+    for i, (x, y) in enumerate(pts):
+        mc.m(L['strip_x'] + i, x)
+        mc.m(L['strip_xh'] + i, x >> 8)
+        mc.m(L['strip_y'] + i, y)
+        mc.m(L['strip_yh'] + i, y >> 8)
+    mc.m(L['strip_n'], len(pts))
+    mc.m(L['strip_color'], color)
+
+
+def band(x0, y0, width, height, n):
+    """A zigzag band: top, bottom, top, bottom... left to right (CCW first triangle)."""
+    pts = []
+    for j in range(n // 2):
+        x = x0 + j * width // (n // 2 - 1)
+        pts += [(x, y0), (x, y0 + height)]
+    return pts
+
+
+def swap_pairs(pts):
+    out = []
+    for i in range(0, len(pts) - 1, 2):
+        out += [pts[i + 1], pts[i]]
+    return out
+
+
+def wire_records(pts, base, color, plot_end):
+    """draw_strip_wire's records: per triangle t, the edge t-(t+1) if t or t-1
+    faces front and the edge t-(t+2) if t does; then the edge (n-2)-(n-1) if the
+    last triangle does. Each is clipped as needed."""
+    front = [front_facing(xs, ys) for xs, ys in strip_triangles(pts)]
+    want = []
+
+    def add(a, b):
+        c = clip(pts[a], pts[b])
+        if c is not None:
+            (x0, y0), (x1, y1) = c
+            want.append(line_record(x0, y0, x1, y1, base, color, plot_end))
+    for t in range(len(front)):
+        if front[t] or (t > 0 and front[t - 1]):
+            add(t, t + 1)
+        if front[t]:
+            add(t, t + 2)
+    if front and front[-1]:
+        add(len(pts) - 2, len(pts) - 1)
+    return want
+
+
+def run():
+    mc = Machine()
+    L = mc.L
+    res = Result('triangle strips')
+    random.seed(51)
+
+    # The swap rule: a properly wound band draws all its edges, its reverse none.
+    bands = 0
+    for n in (3, 4, 5, 10, 18):
+        pts = band(20, 30, 120, 50, n if n % 2 == 0 else n + 1)[:n]
+        cases = [('band', pts, 2 * n - 3)]
+        if n % 2 == 0:
+            cases.append(('reversed band', swap_pairs(pts), 0))
+        for label, p, want in cases:
+            bands += 1
+            mc.call('begin_frame')
+            set_strip(mc, p, 0x33)
+            ln0 = mc.g(L['ln'])
+            mc.call('draw_strip_wire')
+            edges = mc.g(L['ln']) - ln0
+            if edges != want:
+                res.fail((label, n), [f'{edges} edges drawn, want {want}'])
+
+    # Filled strips: exact pixels and erasing.
+    filled = [band(10, 20, 160, 60, 18), swap_pairs(band(10, 20, 160, 60, 18))]
+    while len(filled) < 14:
+        x0, y0 = random.randrange(0, W - 70), random.randrange(0, H - 70)
+        filled.append([(x0 + random.randrange(70), y0 + random.randrange(70))
+                       for _ in range(random.randrange(3, 12))])
+    for pts in filled:
+        mc.call('begin_frame')
+        errs = []
+        left = mc.nonzero_in_buffer()
+        if left:
+            errs.append(f'buffer not blank after erase ({left} bytes)')
+        set_strip(mc, pts, 0x66)
+        mc.call('draw_strip')
+        mc.call('end_frame')
+        want = set()
+        for xs, ys in strip_triangles(pts):
+            want |= triangle_pixels(xs, ys) or set()
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        pixel = mc.read_rows(min(ys), max(ys) - min(ys) + 1)
+        got = {(x, y) for y in range(min(ys), max(ys) + 1)
+               for x in range(min(xs) & ~1, max(xs) + 2) if pixel(x, y)}
+        if got != want:
+            errs.append(f'{len(got ^ want)} pixels differ from the per-triangle model')
+        if mc.nonzero_in_buffer() != len({(x // 2, y) for x, y in want}):
+            errs.append('pixels written outside the strip')
+        if errs:
+            res.fail(('filled', pts[:4]), errs)
+
+    # Wireframe strips, some reaching off screen: records match the models.
+    wires = [band(10, 20, 160, 60, 18), swap_pairs(band(10, 20, 160, 60, 18)), band(-100, -40, 400, 320, 12)]
+    while len(wires) < 30:
+        lo_x, lo_y = (-150, -150) if len(wires) % 2 else (0, 0)
+        hi_x, hi_y = (W + 150, H + 150) if len(wires) % 2 else (W, H)
+        wires.append([(random.randrange(lo_x, hi_x), random.randrange(lo_y, hi_y))
+                      for _ in range(random.randrange(3, 16))])
+    total = 0
+    for k, pts in enumerate(wires):
+        mc.call('begin_frame')
+        color = 0x11 * (1 + k % 15)
+        set_strip(mc, pts, color)
+        ln0 = mc.g(L['ln'])
+        mc.call('draw_strip_wire')
+        want = wire_records(pts, mc.g(L['draw_base']), color, L['plot_end'])
+        total += len(want)
+        added = mc.g(L['ln']) - ln0
+        errs = []
+        if added != len(want):
+            errs.append(f'{added} lines added, want {len(want)}')
+        else:
+            for j, w in enumerate(want):
+                got = mc.record(ln0 + j)
+                if got != w:
+                    errs.append(f'line {j}: ' + ', '.join(f'{f} {got[f]}/{w[f]}' for f in got if got[f] != w[f]))
+        if errs:
+            res.fail(('wire', pts[:4]), errs)
+    return res.report(f'swap rule on {bands} bands, {len(filled)} filled strips, '
+                      f'{len(wires)} wireframe strips ({total} edges)')

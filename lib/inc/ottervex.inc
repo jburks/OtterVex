@@ -1,0 +1,140 @@
+; OtterVeX: the assembly interface to ottervex.lib. Include this in a program that links
+; the library:
+;
+;       .include "vera.inc"             ; optional: VERA register equates
+;       .include "ottervex.inc"
+;       ...
+;       jsr vex_begin_frame
+;
+; Assemble with the include directory lib/inc, and link build/ottervex.lib with
+; cx16-asm.cfg (the library's zero page is in the EXTZP segment, $A9-$FF there):
+;
+;       cl65 -t cx16 -C cx16-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
+;            -o PROG.PRG prog.s build/ottervex.lib
+;
+; Every name the library makes visible starts with vex_ (or VEX_ for constants), so it
+; cannot collide with the program's own. Routines take their arguments in the
+; variables below, not registers, and may clobber A, X, Y and the library's own zero
+; page; see docs/reference.md.
+
+.ifndef OTTERVEX_INC
+OTTERVEX_INC = 1
+
+; --- Configuration -----------------------------------------------------------------
+; These must equal what the library was built with; the defaults are the standard
+; build (`make`). To use a library built with another size, define VEX_SCREEN_W and
+; VEX_SCREEN_H before this include. The link fails if they disagree with the library.
+
+.ifndef VEX_SCREEN_W
+VEX_SCREEN_W        = 180       ; screen window width, at most 256
+.endif
+.ifndef VEX_SCREEN_H
+VEX_SCREEN_H        = 240       ; screen window height, at most 240
+.endif
+VEX_ERASE_REDRAW    = 0         ; vex_erase_mode: erase a frame by redrawing it in color 0
+VEX_ERASE_FILL      = 1         ;   ... or by clearing the window
+VEX_MAX_SHAPE_VERTS = 32        ; vertices in a shape
+VEX_MAX_STRIP       = 48        ; vertices in a triangle strip
+VEX_MAX_VERTS       = 248       ; vertices in a mesh (the vex_strip_* arrays)
+VEX_MAX_FACES       = 254       ; faces in a mesh
+VEX_FOCAL           = 200       ; perspective focal length
+VEX_Z_NEAR          = 32        ; nearest visible z (camera space)
+VEX_PROJ_SIZE       = 1024      ; z must be below this to project
+
+; --- Routines ----------------------------------------------------------------------
+; Video: set up and restore the display, the VSYNC interrupt (which counts vex_frames), flip
+.import vex_init_video, vex_save_state, vex_install_irq, vex_restore_state
+.import vex_wait_vsync, vex_flip
+
+; Frames
+.import vex_begin_frame, vex_end_frame, vex_clear_buffer, vex_clear_visible
+
+; Render targets (sprites): inputs vex_spr_addr, vex_spr_size
+.import vex_target_sprite, vex_target_screen, vex_clear_target
+
+; Lines: inputs vex_lx0 (16-bit), vex_ly0, vex_lx1 (16-bit), vex_ly1, vex_lcolor
+.import vex_draw_line
+
+; Shapes: inputs vex_shp (pointer), vex_scx, vex_scy (16-bit), vex_sang, vex_sscale, vex_scolor
+.import vex_draw_shape
+
+; Triangles: inputs vex_tx/txh, vex_ty/tyh (3 each), vex_tcolor
+.import vex_draw_triangle, vex_draw_triangle_wire
+
+; Strips: inputs vex_strip_x/xh/y/yh/z/zh, vex_strip_n, vex_strip_color
+.import vex_draw_strip, vex_draw_strip_wire, vex_draw_strip3d_wire
+
+; Meshes: inputs the strip arrays and vex_mesh_*
+.import vex_draw_mesh_wire
+
+; Projection (after vex_mult_begin): inputs vex_px3/py3/pz3, outputs vex_prx/pry
+.import vex_project
+
+; Low-level line routines
+.import vex_mult_begin, vex_line_core, vex_clip_line, vex_lines_flush
+
+; Arithmetic helpers
+.import vex_smul8, vex_smul7, vex_shr6, vex_sext, vex_muldiv
+
+; --- Variables and tables ------------------------------------------------------------
+; Zero page: draw_line
+.importzp vex_lx0, vex_ly0, vex_lx1, vex_ly1, vex_lcolor
+
+; Zero page: draw_shape
+.importzp vex_shp, vex_scx, vex_scy, vex_sang, vex_sscale, vex_scolor
+
+; Zero page: smul8 (product in vex_phi:vex_plo)
+.importzp vex_m1, vex_m2, vex_plo, vex_phi
+
+; Zero page: incremented by the VSYNC interrupt
+.importzp vex_frames
+
+; Frame control
+.import vex_draw_base, vex_erase_mode
+
+; Render target inputs
+.import vex_spr_addr, vex_spr_size
+
+; Triangle inputs (arrays of 3)
+.import vex_tx, vex_txh, vex_ty, vex_tyh, vex_tcolor
+
+; Strip, 3D strip and mesh vertices (arrays of VEX_MAX_VERTS)
+.import vex_strip_x, vex_strip_xh, vex_strip_y, vex_strip_yh, vex_strip_z, vex_strip_zh
+.import vex_strip_n, vex_strip_color
+
+; Mesh inputs
+.import vex_mesh_nv, vex_mesh_nf, vex_mesh_faces, vex_mesh_ne, vex_mesh_edges
+.import vex_mesh_color
+
+; project: camera-space point in, screen position out (16-bit each)
+.import vex_px3, vex_py3, vex_pz3, vex_prx, vex_pry
+
+; Vertex slots for line_core and clip_line (slots below VEX_MAX_VERTS)
+.import vex_vsxl, vex_vsxh, vex_vsy, vex_vsyh
+
+; muldiv: dd1:dd0 = round(cdv * cn / cdu); remainder in dd3:dd2
+.import vex_cdv, vex_cn, vex_cdu, vex_dd0, vex_dd1, vex_dd2, vex_dd3
+
+; 127 * sin(2 pi a / 256), a = 0..255, signed bytes; cosine is sintab[(a + 64) & 255]
+.import vex_sintab
+
+; --- Link-time check of the configuration ----------------------------------------------
+.import vex_cfg_screen_w
+.import vex_cfg_screen_h
+.import vex_cfg_max_shape_verts
+.import vex_cfg_max_strip
+.import vex_cfg_max_verts
+.import vex_cfg_focal
+.import vex_cfg_z_near
+.import vex_cfg_proj_size
+
+.assert VEX_SCREEN_W = vex_cfg_screen_w, lderror, "ottervex.lib was built with a different SCREEN_W"
+.assert VEX_SCREEN_H = vex_cfg_screen_h, lderror, "ottervex.lib was built with a different SCREEN_H"
+.assert VEX_MAX_SHAPE_VERTS = vex_cfg_max_shape_verts, lderror, "ottervex.lib was built with a different MAX_SHAPE_VERTS"
+.assert VEX_MAX_STRIP = vex_cfg_max_strip, lderror, "ottervex.lib was built with a different MAX_STRIP"
+.assert VEX_MAX_VERTS = vex_cfg_max_verts, lderror, "ottervex.lib was built with a different MAX_VERTS"
+.assert VEX_FOCAL = vex_cfg_focal, lderror, "ottervex.lib was built with a different FOCAL"
+.assert VEX_Z_NEAR = vex_cfg_z_near, lderror, "ottervex.lib was built with a different Z_NEAR"
+.assert VEX_PROJ_SIZE = vex_cfg_proj_size, lderror, "ottervex.lib was built with a different PROJ_SIZE"
+
+.endif

@@ -1,0 +1,275 @@
+CL65     ?= cl65
+CA65     ?= ca65
+LD65     ?= ld65
+AR65     ?= ar65
+PYTHON   ?= python3
+EMU_DIR  ?= ../x16-emulator/build
+X16EMU   ?= $(EMU_DIR)/x16emu
+EMUFLAGS ?= -rom $(EMU_DIR)/rom.bin -scale 2
+
+# Everything generated (programs, listings, symbols, tables, GIFs) goes here.
+BUILD    := build
+
+LIB      := lib
+DEMOS    := demos
+
+# The library: lib/src (its source, built into build/ottervex.lib with its generated
+# tables) and lib/inc (the include files a program needs). Every demo links the library.
+LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/tables.inc
+LIBFILE    = $(BUILD)/ottervex.lib
+DEMO_DEPS  = $(LIBFILE) $(wildcard $(LIB)/inc/*.inc) $(DEMOS)/asm/system.inc
+SRC        = $(DEMOS)/asm/main.s $(DEMOS)/asm/shapes.inc $(BUILD)/demo_tables.inc $(DEMO_DEPS)
+STRIPS_SRC = $(DEMOS)/asm/strips.s $(DEMO_DEPS)
+ICOSA_SRC  = $(DEMOS)/asm/icosa.s $(DEMO_DEPS)
+MINIMAL_SRC = $(DEMOS)/asm/minimal.s $(DEMO_DEPS)
+SPRITES_SRC = $(DEMOS)/asm/sprites.s $(DEMO_DEPS)
+TEAPOT_SRC = $(DEMOS)/asm/teapot.s $(BUILD)/teapot.inc $(DEMO_DEPS)
+
+# Every program also gets a listing (.lst), VICE-format labels (.sym, including
+# local labels), a linker map (.map) and cc65 debug info (.dbg: source lines,
+# symbols and segments, for source-level debuggers), named after it.
+CLFLAGS  = -t cx16 -C cx16-asm.cfg -u __EXEHDR__ -g --asm-include-dir $(LIB)/inc --asm-include-dir $(DEMOS)/asm --asm-include-dir $(BUILD)
+OUTFILES = -l $(basename $@).lst -Ln $(basename $@).sym -m $(basename $@).map \
+           -Wl --dbgfile,$(basename $@).dbg
+
+all: $(BUILD)/ottervex.lib $(BUILD)/LINESC.PRG $(BUILD)/CMINIMAL.PRG $(BUILD)/CSPRITES.PRG $(BUILD)/CICOSA.PRG $(BUILD)/MINIMAL.PRG $(BUILD)/SPRITES.PRG $(BUILD)/VECDEMO.PRG $(BUILD)/STRIPS.PRG $(BUILD)/ICOSA.PRG $(BUILD)/TEAPOT.PRG
+
+$(BUILD):
+	mkdir -p $@
+
+# The library, build/ottervex.lib, for assembly and C programs. It holds two objects:
+# ottervex.o, the library proper (the whole of lib/src assembled as one unit; only the
+# vex_ names listed in lib/src/exports.inc leave it), and ottervex_c.o, the wrappers C
+# calls (lib/c), which the linker pulls in only for C programs. The library's zero page
+# is the EXTZP segment: cx16-asm.cfg and lib/c/cx16-ottervex.cfg both map it to $A9-$FF.
+#
+# Build-time settings (SCREEN_W, SCREEN_H, ERASE_MODE) can be given as
+# "make VEX_DEFINES='SCREEN_W=160'"; programs then define VEX_SCREEN_W and VEX_SCREEN_H
+# the same (a mismatch is a link error), and the C header is generated to match.
+VEX_DEFINES ?=
+
+$(BUILD)/ottervex_config.h: $(LIB)/c/gen_config_h.py $(LIB)/src/vex_config.inc $(BUILD)/tables.inc | $(BUILD)
+	$(PYTHON) $< $@ $(LIB)/src/vex_config.inc $(BUILD)/tables.inc $(VEX_DEFINES)
+
+$(BUILD)/ottervex.o: $(LIB)/src/ottervex.s $(LIB_SRC) | $(BUILD)
+	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) $(foreach d,$(VEX_DEFINES),-D $(d)) -l $(BUILD)/ottervex.lst -o $@ $<
+
+$(BUILD)/ottervex_c.o: $(LIB)/c/ottervex_c.s $(LIB)/inc/ottervex.inc $(LIB)/inc/vera.inc | $(BUILD)
+	$(CA65) -t cx16 -g -I $(LIB)/inc -l $(BUILD)/ottervex_c.lst -o $@ $<
+
+$(BUILD)/ottervex.lib: $(BUILD)/ottervex.o $(BUILD)/ottervex_c.o
+	rm -f $@
+	$(AR65) a $@ $^
+
+CCFLAGS = -t cx16 -C $(LIB)/c/cx16-ottervex.cfg -O -I include -I $(BUILD) -g
+
+# C programs: the lines spike (demos/c/lines.c) and the C ports of three demos
+# (demos/c/{minimal,sprites,icosa}.c). Each C demo has three builds: the program, a
+# TEST build that draws a fixed number of frames without waiting for VSYNC (compared with the assembly
+# demo by the tests), and a BENCH build that runs 600 VSYNCs and prints the frame count.
+CAPI = include/ottervex.h $(BUILD)/ottervex_config.h $(BUILD)/ottervex.lib
+
+$(BUILD)/LINESC.PRG: $(DEMOS)/c/lines.c $(CAPI) | $(BUILD)
+	$(CL65) $(CCFLAGS) -Ln $(basename $@).sym -m $(basename $@).map -o $@ $< $(BUILD)/ottervex.lib
+
+# $(call cdemo,source name,program name,frames in the TEST build)
+define cdemo
+$(BUILD)/C$(2).PRG: $(DEMOS)/c/$(1).c $(DEMOS)/c/demo.h $$(CAPI) | $(BUILD)
+	$$(CL65) $$(CCFLAGS) -I $(DEMOS)/c -Ln $$(basename $$@).sym -m $$(basename $$@).map -o $$@ $$< $(BUILD)/ottervex.lib
+
+$(BUILD)/C$(2)TEST.PRG: $(DEMOS)/c/$(1).c $(DEMOS)/c/demo.h $$(CAPI) Makefile | $(BUILD)
+	$$(CL65) $$(CCFLAGS) -I $(DEMOS)/c -DFRAMES=$(3) -DNOVSYNC -Ln $$(basename $$@).sym -m $$(basename $$@).map -o $$@ $$< $(BUILD)/ottervex.lib
+
+$(BUILD)/C$(2)BENCH.PRG: $(DEMOS)/c/$(1).c $(DEMOS)/c/demo.h $$(CAPI) | $(BUILD)
+	$$(CL65) $$(CCFLAGS) -I $(DEMOS)/c -DBENCH -Ln $$(basename $$@).sym -m $$(basename $$@).map -o $$@ $$< $(BUILD)/ottervex.lib
+
+run-$(1)-c: $(BUILD)/C$(2).PRG
+	$$(X16EMU) $$(EMUFLAGS) -prg $$< -run
+
+bench-$(1)-c: $(BUILD)/C$(2)BENCH.PRG
+	$$(X16EMU) $$(EMUFLAGS) -prg $$< -run -echo
+endef
+
+$(eval $(call cdemo,minimal,MINIMAL,5))
+$(eval $(call cdemo,sprites,SPRITES,40))
+$(eval $(call cdemo,icosa,ICOSA,300))
+
+CDEMO_TESTS = $(BUILD)/CMINIMALTEST.PRG $(BUILD)/CSPRITESTEST.PRG $(BUILD)/CICOSATEST.PRG
+
+# The same with a fixed number of frames, for the tests
+$(BUILD)/LINESCTEST.PRG: $(DEMOS)/c/lines.c include/ottervex.h $(BUILD)/ottervex_config.h $(BUILD)/ottervex.lib | $(BUILD)
+	$(CL65) $(CCFLAGS) -DFRAMES=3 -DNOVSYNC -Ln $(basename $@).sym -m $(basename $@).map -o $@ $< $(BUILD)/ottervex.lib
+
+# 120 frames with the real VSYNC wait; prints 4242 when finished
+$(BUILD)/LINESCRUN.PRG: $(DEMOS)/c/lines.c include/ottervex.h $(BUILD)/ottervex_config.h $(BUILD)/ottervex.lib | $(BUILD)
+	$(CL65) $(CCFLAGS) -DFRAMES=120 -o $@ $< $(BUILD)/ottervex.lib
+
+# C API test program (scenarios chosen by tests/test_c_api.py)
+$(BUILD)/ctest_data.h: tests/ctest_data.py | $(BUILD)
+	$(PYTHON) $< $@
+
+$(BUILD)/CAPITEST.PRG: tests/c/apitest.c $(BUILD)/ctest_data.h include/ottervex.h $(BUILD)/ottervex_config.h $(BUILD)/ottervex.lib | $(BUILD)
+	$(CL65) $(CCFLAGS) -I tests/c -Ln $(basename $@).sym -m $(basename $@).map -o $@ $< $(BUILD)/ottervex.lib
+
+run-lines-c: $(BUILD)/LINESC.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+# The minimal example from docs/getting-started.md (MINIMALBENCH quits after 10 s)
+$(BUILD)/MINIMAL.PRG: $(MINIMAL_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/minimal.s $(LIBFILE)
+
+$(BUILD)/MINIMALBENCH.PRG: $(MINIMAL_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/minimal.s $(LIBFILE)
+
+# The sprite demo (SPRITESBENCH quits after 10 s)
+$(BUILD)/SPRITES.PRG: $(SPRITES_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/sprites.s $(LIBFILE)
+
+$(BUILD)/SPRITESBENCH.PRG: $(SPRITES_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/sprites.s $(LIBFILE)
+
+$(BUILD)/SPRITESGIF.PRG: $(SPRITES_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/sprites.s $(LIBFILE)
+
+# The main demo
+$(BUILD)/VECDEMO.PRG: $(SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
+
+# Same program, but it quits after 10 seconds and prints frame statistics
+$(BUILD)/BENCH.PRG: $(SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
+
+# The same benchmark, erasing by redrawing in black instead of clearing
+$(BUILD)/BENCHREDRAW.PRG: $(SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT --asm-define REDRAW -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
+
+# Records 8 seconds of the demo (480 VSYNCs)
+$(BUILD)/GIF.PRG: $(SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
+
+# The triangle strip demo
+$(BUILD)/STRIPS.PRG: $(STRIPS_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/strips.s $(LIBFILE)
+
+$(BUILD)/STRIPSGIF.PRG: $(STRIPS_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/strips.s $(LIBFILE)
+
+# Strip demo benchmarks (10 seconds): the whole scene, and the wireframe ring only
+$(BUILD)/STRIPSBENCH.PRG: $(STRIPS_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/strips.s $(LIBFILE)
+
+$(BUILD)/RINGBENCH.PRG: $(STRIPS_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT --asm-define NO_RIBBON -o $@ $(DEMOS)/asm/strips.s $(LIBFILE)
+
+# The wireframe icosahedron demo, its benchmark and its recording
+$(BUILD)/ICOSA.PRG: $(ICOSA_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/icosa.s $(LIBFILE)
+
+$(BUILD)/ICOSABENCH.PRG: $(ICOSA_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/icosa.s $(LIBFILE)
+
+$(BUILD)/ICOSAGIF.PRG: $(ICOSA_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/icosa.s $(LIBFILE)
+
+# The wireframe teapot demo, its benchmark and its recording
+$(BUILD)/TEAPOT.PRG: $(TEAPOT_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/teapot.s $(LIBFILE)
+
+$(BUILD)/TEAPOTBENCH.PRG: $(TEAPOT_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/teapot.s $(LIBFILE)
+
+$(BUILD)/TEAPOTGIF.PRG: $(TEAPOT_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/teapot.s $(LIBFILE)
+
+# The teapot's strips, tessellated from the original Bezier patches (2 x 2 per
+# patch: 129 vertices, 218 faces, 347 edges; 3 x 3 would need more vertex slots)
+$(BUILD)/teapot.inc: $(DEMOS)/asm/gen_teapot.py $(DEMOS)/asm/assets/teapot_bezier | $(BUILD)
+	cd $(DEMOS)/asm && $(PYTHON) gen_teapot.py ../../$@
+
+# The library's tables, and the main demo's own
+$(BUILD)/tables.inc: $(LIB)/src/gen_tables.py | $(BUILD)
+	$(PYTHON) $< $@
+
+$(BUILD)/demo_tables.inc: $(DEMOS)/asm/gen_demo_tables.py | $(BUILD)
+	$(PYTHON) $< $@
+
+# Test helper routines (VRAM read-back), loaded at $9000 by the tests
+$(BUILD)/helpers.bin: tests/helpers.s | $(BUILD)
+	$(CA65) -o $(BUILD)/helpers.o $<
+	$(LD65) -t none -o $@ $(BUILD)/helpers.o
+
+run-minimal: $(BUILD)/MINIMAL.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+run-sprites: $(BUILD)/SPRITES.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+run: $(BUILD)/VECDEMO.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+run-strips: $(BUILD)/STRIPS.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+run-icosa: $(BUILD)/ICOSA.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+run-teapot: $(BUILD)/TEAPOT.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+bench: $(BUILD)/BENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+bench-redraw: $(BUILD)/BENCHREDRAW.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+bench-strips: $(BUILD)/STRIPSBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+bench-ring: $(BUILD)/RINGBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+bench-icosa: $(BUILD)/ICOSABENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+bench-teapot: $(BUILD)/TEAPOTBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+# Recordings go to build/<demo>.gif (vecdemo, strips, icosa, teapot). They run at normal
+# speed (in -warp mode the emulator skips screen updates, which leaves gaps in
+# the recording). The emulator stays open after the program ends, so close it
+# (SIGTERM, which finishes writing the GIF) once the program prints its report.
+gif: $(BUILD)/GIF.PRG
+	$(call record_gif,$<,$(BUILD)/vecdemo.gif)
+
+gif-strips: $(BUILD)/STRIPSGIF.PRG
+	$(call record_gif,$<,$(BUILD)/strips.gif)
+
+gif-sprites: $(BUILD)/SPRITESGIF.PRG
+	$(call record_gif,$<,$(BUILD)/sprites.gif)
+
+gif-icosa: $(BUILD)/ICOSAGIF.PRG
+	$(call record_gif,$<,$(BUILD)/icosa.gif)
+
+gif-teapot: $(BUILD)/TEAPOTGIF.PRG
+	$(call record_gif,$<,$(BUILD)/teapot.gif)
+
+# record_gif program, gif-file
+define record_gif
+	rm -f $(2)
+	$(X16EMU) $(EMUFLAGS) -echo -prg $(1) -run -gif $(2),wait > $(BUILD)/gif.log 2>&1 & \
+	pid=$$!; \
+	while kill -0 $$pid 2> /dev/null && ! grep -qa VSYNCS $(BUILD)/gif.log; do sleep 1; done; \
+	kill -TERM $$pid 2> /dev/null; wait $$pid; \
+	grep -a VSYNCS $(BUILD)/gif.log; rm -f $(BUILD)/gif.log
+endef
+
+# Runs the test suite in the emulator's testbench mode (headless). TESTS selects
+# suites by name, e.g. "make test TESTS=clip" or "make test TESTS='shapes wire'".
+test: $(BUILD)/VECDEMO.PRG $(BUILD)/helpers.bin $(BUILD)/LINESCTEST.PRG $(BUILD)/LINESCRUN.PRG $(BUILD)/CAPITEST.PRG $(CDEMO_TESTS)
+	cd tests && $(PYTHON) run_tests.py $(TESTS)
+
+clean:
+	rm -rf $(BUILD) tests/__pycache__
+
+.PHONY: all run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
+        bench-icosa bench-teapot gif gif-sprites gif-strips gif-icosa gif-teapot test clean

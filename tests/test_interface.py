@@ -1,0 +1,85 @@
+"""The library's assembly interface (build/ottervex.o, lib/inc/ottervex.inc):
+
+  * the object exports only vex_ names, so nothing of the library's internals can collide
+    with a program's names;
+  * lib/inc/ottervex.inc imports exactly what the library exports (nothing declared that
+    is missing, nothing exported that is undeclared);
+  * a program that defines every generic name the library uses internally and used to
+    publish (strip_n, lx0, tx, draw_line, t, ln ...) assembles and links with it;
+  * the link-time check of the configuration fails when a program was assembled for a
+    different screen size.
+"""
+import os
+import re
+import subprocess
+import tempfile
+
+from common import BUILD, PROJECT
+
+CC65 = os.path.expanduser('~/cc65/bin')
+GENERIC = """t ln fl cur m1 m2 strip_n strip_x lx0 ly0 tx ty tcolor shp scx scolor
+draw_line draw_shape begin_frame end_frame flip frames last project smul7 sext
+mesh_nv px3 sintab draw_base erase_mode spr_addr clip_line line_core""".split()
+
+
+def tool(name, *args, **kw):
+    return subprocess.run([os.path.join(CC65, name), *args], capture_output=True, text=True, **kw)
+
+
+def exports(obj):
+    out = tool('od65', '--dump-exports', obj).stdout
+    return re.findall(r'Name:\s+"([^"]+)"', out)
+
+
+def run():
+    from common import Result
+    res = Result('assembly interface (exports, header, namespace)')
+    lib = os.path.join(BUILD, 'ottervex.o')
+    names = exports(lib)
+
+    stray = [n for n in names if not n.startswith('vex_')]
+    if stray:
+        res.fail('exports', [f'not vex_ prefixed: {stray[:6]}'])
+
+    inc = open(os.path.join(PROJECT, 'lib', 'inc', 'ottervex.inc')).read()
+    declared = set()
+    for m in re.finditer(r'^\.import(?:zp)?\s+(.*)$', inc, re.M):
+        declared |= {n.strip() for n in m.group(1).split(',')}
+    missing = sorted(declared - set(names))
+    extra = sorted(set(names) - declared)
+    if missing:
+        res.fail('header', [f'imported but not exported: {missing[:6]}'])
+    if extra:
+        res.fail('header', [f'exported but not declared in ottervex.inc: {extra[:6]}'])
+
+    with tempfile.TemporaryDirectory() as d:
+        # A program defining and exporting the library's old generic names.
+        src = os.path.join(d, 'clash.s')
+        with open(src, 'w') as f:
+            f.write('.include "ottervex.inc"\n.segment "ZEROPAGE"\n')
+            for n in GENERIC:
+                f.write(f'{n}: .res 1\n')
+            f.write('.segment "CODE"\nstart: jsr vex_begin_frame\n       jsr vex_draw_line\n       rts\n')
+            f.write('.export ' + ', '.join(GENERIC) + ', start\n')
+        obj = os.path.join(d, 'clash.o')
+        a = tool('ca65', '-t', 'cx16', '-I', os.path.join(PROJECT, 'lib', 'inc'), '-o', obj, src)
+        if a.returncode:
+            res.fail('namespace', [f'assembling a program with generic names: {a.stderr.strip()[:200]}'])
+        else:
+            l = tool('cl65', '-t', 'cx16', '-C', 'cx16-asm.cfg', '-o', os.path.join(d, 'clash.prg'),
+                     obj, os.path.join(BUILD, 'ottervex.lib'))
+            if l.returncode:
+                res.fail('namespace', [f'linking with the library: {l.stderr.strip()[:300]}'])
+
+        # A program built for another screen width must not link.
+        src2 = os.path.join(d, 'wrong.s')
+        open(src2, 'w').write('.include "ottervex.inc"\n.segment "CODE"\n jsr vex_begin_frame\n rts\n')
+        obj2 = os.path.join(d, 'wrong.o')
+        tool('ca65', '-t', 'cx16', '-D', 'VEX_SCREEN_W=160', '-I', os.path.join(PROJECT, 'lib', 'inc'), '-o', obj2, src2)
+        l2 = tool('cl65', '-t', 'cx16', '-C', 'cx16-asm.cfg', '-o', os.path.join(d, 'wrong.prg'),
+                  obj2, os.path.join(BUILD, 'ottervex.lib'))
+        if l2.returncode == 0 or 'different SCREEN_W' not in l2.stderr:
+            res.fail('configuration', ['a program assembled for another SCREEN_W linked'])
+
+    return res.report(f'{len(names)} exports, all vex_; header matches; {len(GENERIC)} generic names '
+                      f'coexist; a wrong SCREEN_W is refused')

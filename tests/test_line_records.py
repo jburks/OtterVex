@@ -1,0 +1,36 @@
+"""draw_line / line_core: every field of the line record (start address, both
+increments, slope, plot entry, colour) matches the model, in both buffers."""
+import random
+
+from common import Machine, Result, line_record
+
+
+def run():
+    mc = Machine()
+    L = mc.L
+    res = Result('line records')
+    random.seed(3)
+    cases = [(0, 0, 0, 0), (10, 10, 20, 20), (0, 0, 16, 5), (0, 0, 17, 5), (0, 0, 319, 239),
+             (0, 239, 319, 0), (5, 0, 300, 7), (100, 0, 101, 239), (0, 0, 255, 100),
+             (0, 0, 256, 100), (0, 0, 259, 173), (319, 100, 0, 120), (50, 200, 60, 10),
+             (7, 153, 300, 153), (300, 160, 7, 150), (1, 1, 1, 200), (318, 5, 319, 6)]
+    cases += [(random.randrange(320), random.randrange(240), random.randrange(320), random.randrange(240))
+              for _ in range(80)]
+    for k, (x0, y0, x1, y1) in enumerate(cases):
+        if k % 40 == 0:
+            mc.call('begin_frame')
+        if k % 40 == 20:                             # switch buffers
+            mc.m(L['draw_base'], mc.g(L['draw_base']) ^ 0xA0)
+            mc.call('begin_frame')
+        mc.set16('lx0', x0)
+        mc.set16('lx1', x1)
+        mc.m(L['ly0'], y0)
+        mc.m(L['ly1'], y1)
+        color = 0x11 * (1 + k % 15)
+        mc.m(L['lcolor'], color)
+        mc.call('draw_line')
+        got = mc.record(mc.g(L['ln']) - 1)
+        want = line_record(x0, y0, x1, y1, mc.g(L['draw_base']), color, L['plot_end'])
+        if got != want:
+            res.fail((x0, y0, x1, y1), [f'{f}: got {got[f]} want {want[f]}' for f in got if got[f] != want[f]])
+    return res.report(f'{len(cases)} lines')
