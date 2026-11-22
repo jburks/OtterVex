@@ -4,7 +4,7 @@ product, rounded), and true projection (centre + coordinate * FOCAL / z) to
 within 0.75 pixel, across the supported range of depths and coordinates."""
 import random
 
-from common import Machine, Result, W, H, s16
+from common import Machine, Result, W, H, s16, projected
 
 FOCAL, Z_NEAR, PROJ_SIZE = 200, 32, 1024        # as in gen_tables.py
 
@@ -44,4 +44,38 @@ def run():
             errs.append(f'{err:.2f} px from true projection {true}')
         if errs:
             res.fail((x, y, z), errs)
-    return res.report(f'{len(cases)} points, worst {worst:.2f} px from true projection')
+    # project_verts (public as vex_project_verts): whole arrays, the same model, with the flags
+    arrays = 0
+    for k in range(40):
+        n = random.choice([1, 2, 5, 26, 129, 248])
+        pts = []
+        for _ in range(n):
+            z = random.randrange(-200, PROJ_SIZE)
+            lim = min(2047, max(z, Z_NEAR) * 4)
+            pts.append((random.randrange(-lim, lim + 1), random.randrange(-lim, lim + 1), z))
+        for i, (x, y, z) in enumerate(pts):
+            for name, v in (('strip_x', x), ('strip_y', y), ('strip_z', z)):
+                mc.m(L[name] + i, v)
+                mc.m(L[name + 'h'] + i, v >> 8)
+        mc.call('mult_begin')
+        mc.call('project_verts', x=n)
+        front, proj = projected(pts)
+        errs = []
+        for i in range(n):
+            vf, von = mc.g(L['vfront'] + i), mc.g(L['von'] + i)
+            if vf != (0x80 if front[i] else 0):
+                errs.append(f'vertex {i} {pts[i]}: vfront {vf:#x}')
+                continue
+            if front[i]:
+                got = (s16(mc.g(L['vsxl'] + i) | mc.g(L['vsxh'] + i) << 8), s16(mc.g(L['vsy'] + i) | mc.g(L['vsyh'] + i) << 8))
+                if list(got) != proj[i]:
+                    errs.append(f'vertex {i} {pts[i]}: {got}, model {proj[i]}')
+                if von != (1 if 0 <= got[0] < W and 0 <= got[1] < H else 0):
+                    errs.append(f'vertex {i} {pts[i]}: von {von} at {got}')
+            elif von:
+                errs.append(f'vertex {i} {pts[i]}: behind, but von {von}')
+        arrays += 1
+        if errs:
+            res.fail(('project_verts', k, n), errs)
+    return res.report(f'{len(cases)} points, worst {worst:.2f} px from true projection; '
+                      f'{arrays} arrays through project_verts')

@@ -65,6 +65,9 @@ VEX_PROJ_SIZE       = 1024      ; z must be below this to project
 
 ; Strips: inputs vex_strip_x/xh/y/yh/z/zh, vex_strip_n, vex_strip_color
 .import vex_draw_strip, vex_draw_strip_wire, vex_draw_strip3d_wire
+; Filled strips from vertex slots: vex_istrip_n strips, tables vex_istrip_sizes, vex_istrip_index
+; (slot numbers), vex_istrip_colors (pointers)
+.import vex_draw_strips_indexed, vex_istrip_n, vex_istrip_sizes, vex_istrip_index, vex_istrip_colors
 
 ; Meshes: inputs the strip arrays and vex_mesh_*
 .import vex_draw_mesh_wire
@@ -77,8 +80,10 @@ VEX_PROJ_SIZE       = 1024      ; z must be below this to project
 .import vex_transform, vex_xf_rotate, vex_xf_dst_strip
 .import vex_xf_m, vex_xf_t, vex_xf_n, vex_xf_src, vex_xf_dst, vex_xf_yaw, vex_xf_pitch
 
-; Projection (after vex_mult_begin): inputs vex_px3/py3/pz3, outputs vex_prx/pry
-.import vex_project
+; Projection (after vex_mult_begin): inputs vex_px3/py3/pz3, outputs vex_prx/pry; or a whole
+; array: vex_project_verts projects vex_strip_x/y/z 0..X-1 into the vertex slots (vex_vsxl ...,
+; with the flags vex_vfront and vex_von)
+.import vex_project, vex_project_verts
 
 ; Low-level line routines
 .import vex_mult_begin, vex_line_core, vex_clip_line, vex_lines_flush
@@ -124,6 +129,8 @@ VEX_PROJ_SIZE       = 1024      ; z must be below this to project
 
 ; Vertex slots for line_core and clip_line (slots below VEX_MAX_VERTS)
 .import vex_vsxl, vex_vsxh, vex_vsy, vex_vsyh
+; per slot: vex_von 1 if on the target; vex_vfront $80 if in front of the near plane
+.import vex_von, vex_vfront
 
 ; muldiv: dd1:dd0 = round(cdv * cn / cdu); remainder in dd3:dd2
 .import vex_cdv, vex_cn, vex_cdu, vex_dd0, vex_dd1, vex_dd2, vex_dd3

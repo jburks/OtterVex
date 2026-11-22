@@ -172,7 +172,8 @@ alone. If you write negative or large values you must also write the high bytes.
 
 ### `vex_draw_triangle`
 
-Fills the triangle with the VERA FX polygon filler. **All three vertices must be
+Fills the triangle with the VERA FX polygon filler (each edge's slope is an exact
+quotient computed with the VERA multiplier and a reciprocal table, not a division). **All three vertices must be
 on screen** (inside the target's window, which is at most 256 pixels each way, so x and y are one byte). Pixels are filled when
 their centre is inside the triangle (left edge in, right edge out).
 
@@ -199,6 +200,25 @@ write the high bytes whenever a coordinate is negative or above 255.
 
 Fills the strip's triangles. Each drawn triangle must have all vertices on
 screen, and the usual back-face rule applies per triangle.
+
+### `vex_draw_strips_indexed`
+
+Fills many strips whose vertices are **vertex slots**, typically projected once by
+[`vex_project_verts`](#vex_project_verts), each strip in its own colour, without copying
+each strip into the strip arrays first.
+
+| Variable | |
+|---|---|
+| `vex_istrip_n` | the number of strips |
+| `vex_istrip_sizes` (pointer) | a table of each strip's vertex count (fewer than 3 draws nothing) |
+| `vex_istrip_index` (pointer) | the slot numbers of all the strips' vertices, one strip after another; at most 256 entries in all |
+| `vex_istrip_colors` (pointer) | a table of each strip's colour |
+
+Triangles, the odd-triangle swap and back-face culling are those of `vex_draw_strip`, and
+each triangle must be on the target: one with a vertex off the target (slot high bytes
+nonzero, or beyond the window) is not drawn. The tables may be in banked RAM (see
+[Memory](#memory)); the routine patches their addresses into itself. The cube and sphere
+demos draw all their faces with one call.
 
 ### `vex_draw_strip_wire`
 
@@ -311,6 +331,29 @@ Projects one point. In: `vex_px3`, `vex_py3`, `vex_pz3` (16-bit signed camera sp
 `vex_prx`, `vex_pry` (16-bit screen position, which may be off screen). Needs `Z_NEAR <=
 z < PROJ_SIZE` and `|x|, |y| < 2,048`. **Requires `mult_begin` first.** Accurate
 to within 0.68 pixel of the true projection.
+
+### `vex_project_verts`
+
+Projects a whole array of camera-space vertices at once, the way `vex_draw_mesh_wire` and
+`vex_draw_strip3d_wire` do internally: about **262 cycles a vertex**, against about 400 for a
+`vex_project` call with its argument and result copying. Use it when you draw filled triangles
+or strips from 3D vertices yourself.
+
+| | |
+|---|---|
+| In | X = the vertex count (0 to `VEX_MAX_VERTS`); the vertices in `vex_strip_x/xh`, `vex_strip_y/yh`, `vex_strip_z/zh` (camera space, as from `vex_transform` with `vex_xf_dst_strip`). |
+| Out | For each vertex `i`: `vex_vfront,i` = `$80` if it is in front of the near plane (`VEX_Z_NEAR <= z`), else 0; if in front, its screen position in vertex slot `i` (`vex_vsxl/vex_vsxh` x, `vex_vsy/vex_vsyh` y, 16-bit, possibly off the target) and `vex_von,i` = 1 if it is on the target, else 0. A vertex behind the plane has `vex_vfront` and `vex_von` 0 and its slot is not written. |
+| Needs | `vex_mult_begin` first (the multiplier). Projection is centred on the current target (the screen window's centre, or a sprite's). Depth below `VEX_PROJ_SIZE` (1,024) and `|x|, |y| < 2,048`, as for `vex_project`; there is no far plane, and depths of 1,024 or more give garbage. |
+| Clobbers | A, X, Y, the library's zero-page scratch, and the vertex arrays are left as they were. |
+
+The slots keep their values until something else uses them: the filled `vex_draw_strip` and
+`vex_draw_triangle` do not (they read `vex_strip_x` ... and `vex_tx` ...), so a program can
+project its vertex pool once and then gather each face from the slots into the strip arrays
+(see `demos/asm/sphere.s`). Line drawing does use slots (`vex_draw_shape`, the strip and mesh
+wireframes, `vex_draw_line` and `vex_draw_triangle_wire` use slots `0..n-1` or the reserved
+slots), so project again after drawing lines. Filled triangles are not clipped: check
+`vex_vfront` and `vex_von` (or know your geometry is in front and on the target) before
+filling.
 
 ## Low-level line routines
 

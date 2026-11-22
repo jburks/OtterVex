@@ -9,6 +9,10 @@ from common import Machine, Result, W, H, edge_distance, ideal_triangle_pixels, 
 
 
 def run():
+    return run_fill() & run_slopes()
+
+
+def run_fill():
     mc = Machine()
     L = mc.L
     res = Result('filled triangles')
@@ -57,3 +61,32 @@ def run():
             res.fail((xs, ys), errs)
     return res.report(f'{len(cases)} triangles ({drawn} drawn, {culled} back-facing or flat; '
                       f'{edge_pixels} edge pixels within 1/8 px of an edge differ from ideal)')
+
+
+def run_slopes():
+    """tslope (the polygon filler's edge increment) against the model, across the whole range of
+    dy (1..239) with a spread of |dx| (0..255, both signs): its quotient comes from a reciprocal
+    multiply corrected by a multiply back, which must equal the exact division everywhere."""
+    from common import _tslope
+    mc = Machine()
+    L = mc.L
+    res = Result('filled-triangle edge slopes (tslope)')
+    dxs = sorted({0, 1, 2, 3, 15, 16, 17, 31, 32, 63, 64, 100, 127, 128, 129, 191, 200, 254, 255})
+    mc.call('mult_begin')
+    n = 0
+    for dy in range(1, 240):
+        for adx in dxs:
+            for sgn in ((1, -1) if adx else (1,)):
+                dx = sgn * adx
+                x0 = 0 if dx >= 0 else 255
+                x1 = x0 + dx
+                mc.m(L['tvx'], x0); mc.m(L['tvy'], 0)
+                mc.m(L['tvx'] + 1, x1); mc.m(L['tvy'] + 1, dy)
+                mc.e.setX(0); mc.e.setY(1)
+                mc.call('tslope')
+                got = (mc.e.getA(), mc.e.getX())
+                want = _tslope(dx, dy)
+                n += 1
+                if got != want:
+                    res.fail((dx, dy), [f'got {got}, model {want}'])
+    return res.report(f'{n} edges (dy 1..239, |dx| 0..255)')

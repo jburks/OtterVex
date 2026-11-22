@@ -182,6 +182,129 @@ edge:   lda von,y               ; from vertex Y to vertex X
 :       jmp clip_line
 .endproc
 
+; draw_strips_indexed: filled triangle strips whose vertices are vertex slots (for example
+; projected once by project_verts), each strip with its own colour, without gathering each
+; strip into the strip arrays first. Inputs: istrip_n strips; istrip_sizes, a table of each
+; strip's vertex count (fewer than 3 draws nothing); istrip_index, the slot numbers of all the
+; strips' vertices, one strip after another (at most 256 entries in all); istrip_colors, each
+; strip's colour. Triangles, the odd-triangle swap and culling are those of draw_strip, and
+; each triangle must be on the target (as for draw_triangle: one with a vertex off the target
+; is not drawn). The three tables' addresses are patched into the loop (the code is in RAM).
+.segment "BSS"
+istrip_n:      .res 1
+istrip_sizes:  .res 2
+istrip_index:  .res 2
+istrip_colors: .res 2
+is_k:       .res 1              ; the strip being drawn,
+is_o:       .res 1              ; the index of its first vertex,
+is_i:       .res 1              ; of the current triangle's first vertex,
+is_t:       .res 1              ; triangles left in the strip,
+is_odd:     .res 1              ; and 1 on odd triangles
+.segment "CODE"
+
+; Triangle vertex j from the slot in A
+.macro IS_PUT j
+        tax
+        lda vsxl,x
+        sta tx + j
+        lda vsxh,x
+        sta txh + j
+        lda vsy,x
+        sta ty + j
+        lda vsyh,x
+        sta tyh + j
+.endmacro
+
+.proc draw_strips_indexed
+        lda istrip_n
+        bne :+
+        rts
+:       lda istrip_sizes        ; patch the tables into the loop
+        sta szl + 1
+        sta szl2 + 1
+        lda istrip_sizes + 1
+        sta szl + 2
+        sta szl2 + 2
+        lda istrip_colors
+        sta col + 1
+        lda istrip_colors + 1
+        sta col + 2
+        lda istrip_index        ; e0, o1: index[i]; e1, o0: index[i + 1]; e2: index[i + 2]
+        sta e0 + 1
+        sta o1 + 1
+        ldx istrip_index + 1
+        stx e0 + 2
+        stx o1 + 2
+        clc
+        adc #1
+        sta e1 + 1
+        sta o0 + 1
+        txa
+        adc #0
+        sta e1 + 2
+        sta o0 + 2
+        lda istrip_index
+        clc
+        adc #2
+        sta e2 + 1
+        txa
+        adc #0
+        sta e2 + 2
+        stz is_k
+        stz is_o
+
+strip:  ldy is_k
+szl:    lda $FFFF,y
+        sec
+        sbc #2
+        beq :+                  ; fewer than 3 vertices
+        bcs ok
+:       jmp nexts
+ok:     sta is_t
+col:    lda $FFFF,y
+        sta tcolor
+        lda is_o
+        sta is_i
+        stz is_odd
+
+tri:    ldy is_i
+        lda is_odd
+        bne odd
+e0:     lda $FFFF,y             ; even: vertices i, i+1, i+2
+        IS_PUT 0
+e1:     lda $FFFF,y
+        IS_PUT 1
+        bra v2
+odd:                            ; odd: i+1, i, i+2
+o0:     lda $FFFF,y
+        IS_PUT 0
+o1:     lda $FFFF,y
+        IS_PUT 1
+v2:
+e2:     lda $FFFF,y
+        IS_PUT 2
+        jsr draw_triangle
+        inc is_i
+        lda is_odd
+        eor #1
+        sta is_odd
+        dec is_t
+        beq nexts
+        jmp tri
+
+nexts:  ldy is_k                ; the next strip starts after this one's vertices
+szl2:   lda $FFFF,y
+        clc
+        adc is_o
+        sta is_o
+        iny
+        sty is_k
+        cpy istrip_n
+        beq :+
+        jmp strip
+:       rts
+.endproc
+
 ; strip_area: A = the top byte of the signed area of strip vertices sva, svb,
 ; svc (in the vertex arrays): bit 7 set when it is negative, which is a
 ; counter-clockwise (front-facing) triangle on screen. Requires mult_begin.

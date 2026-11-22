@@ -35,6 +35,10 @@ def main(path):
         for m in range(d):
             small[(d - 1) * 16 + m] = (m * 1024 + d) // (2 * d)
 
+    # Filled-triangle edge slopes: ceil(65536 / dy), the reciprocal tslope multiplies by (dy >= 3).
+    trecip = [0, 0, 0] + [-(-65536 // d) for d in range(3, 240)]
+    assert max(trecip) < 32768
+
     proj = [round(FOCAL * 4096 / max(z, Z_NEAR)) for z in range(PROJ_SIZE)]
     assert max(proj) < 32768
 
@@ -56,6 +60,8 @@ def main(path):
         rows("recip_hi", [v >> 8 for v in recip]),
         rows("slope_small_lo", [v & 0xFF for v in small]),
         rows("slope_small_hi", [v >> 8 for v in small]),
+        rows("trecip_lo", [v & 0xFF for v in trecip]),
+        rows("trecip_hi", [v >> 8 for v in trecip]),
         rows("proj_lo", [v & 0xFF for v in proj]),      # proj_hi must follow proj_lo
         rows("proj_hi", [v >> 8 for v in proj]),
     ]

@@ -42,6 +42,7 @@ tvy:        .res 3
 tdq:        .res 2              ; slope division: dividend / quotient
 tdy:        .res 1              ;                 divisor
 tdneg:      .res 1
+tq:         .res 2              ; tslope: the estimated quotient
 tr_cnt:     .res 1              ; tri_fill: rows left, scratch
 tr_t:       .res 1
 .segment "CODE"
@@ -275,6 +276,12 @@ next3:  .byte 1, 2, 0
 ; tslope: A (low), X (high) = the FX polygon increment for the edge from vertex
 ; X to vertex Y (tvx/tvy, Y below X): half the x step per row, in 1/512 pixels,
 ; = round(256 * dx / dy). Steps of 32 pixels or more use the increment's x32 mode.
+; The quotient q = floor(N / dy), N = |dx| * 256 + dy / 2, is exact, by the VERA multiplier
+; rather than a division: q0 = floor(N * R / 65536) with R = ceil(65536 / dy) (trecip, dy >= 3)
+; is q or q + 1, and one multiply back (q0 * dy > N) corrects it. N does not fit a signed
+; operand, so N * R is accumulated as 2 * (N / 2) * R + (N & 1) * R. Checked exhaustively
+; (every |dx| 0..255, dy 1..239) against the division. dy 1 and 2 are exact shifts. Needs the
+; multiplier (mult_begin), which tri_check leaves on.
 .proc tslope
         lda tvy,y
         sec
@@ -293,19 +300,61 @@ next3:  .byte 1, 2, 0
         lsr a
         sta tdq
 
-        lda #0                  ; tdq = dividend / dy (16-bit restoring division)
-        ldx #16
-div:    asl tdq
-        rol tdq+1
-        rol a
-        bcs sub                 ; remainder passed 8 bits: certainly >= dy
-        cmp tdy
-        bcc :+
-sub:    sbc tdy                 ; (carry is set)
-        inc tdq
-:       dex
-        bne div
-
+        ldx tdy                 ; tdq = N / dy
+        cpx #3
+        bcs mul
+        cpx #2                  ; dy = 1: q = N; dy = 2: q = N / 2 (|dx| * 128)
+        bne :+
+        lsr tdq+1
+        ror tdq
+:       jmp quot
+mul:    bit FX_ACCUM_RESET
+        lda tdq+1               ; cache: N / 2, and R
+        lsr a
+        sta FX_CACHE_M
+        lda tdq
+        ror a
+        sta FX_CACHE_L
+        lda trecip_lo,x
+        sta FX_CACHE_H
+        lda trecip_hi,x
+        sta FX_CACHE_U
+        lda FX_ACCUM            ; accumulator = 2 * (N / 2) * R
+        lda FX_ACCUM
+        lda tdq
+        and #1
+        sta FX_CACHE_L          ; + (N & 1) * R, written out
+        stz FX_CACHE_M
+        stz VERA_DATA0
+        lda #<(SCRATCH + 2)
+        sta VERA_ADDR_L
+        lda VERA_DATA1          ; q0 = bytes 2 and 3
+        sta tq
+        lda VERA_DATA1
+        sta tq+1
+        bit FX_ACCUM_RESET      ; q0 * dy > N? then q = q0 - 1
+        lda tq
+        sta FX_CACHE_L
+        lda tq+1
+        sta FX_CACHE_M
+        stx FX_CACHE_H
+        stz FX_CACHE_U
+        stz VERA_DATA0
+        lda #<SCRATCH
+        sta VERA_ADDR_L
+        lda tdq
+        cmp VERA_DATA1          ; N - q0 * dy, borrow if negative (product < 2^17)
+        lda tdq+1
+        sbc VERA_DATA1
+        lda #0
+        sbc VERA_DATA1
+        lda tq
+        sbc #0                  ; (the borrow, if any, comes off q0)
+        sta tdq
+        lda tq+1
+        sbc #0
+        sta tdq+1
+quot:
         ldx #0                  ; x32 mode for increments of 32 pixels or more
         lda tdq+1
         cmp #$40

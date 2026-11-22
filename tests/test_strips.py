@@ -73,6 +73,10 @@ def wire_records(pts, base, color, plot_end):
 
 
 def run():
+    return run_strips() & run_indexed()
+
+
+def run_strips():
     mc = Machine()
     L = mc.L
     res = Result('triangle strips')
@@ -154,3 +158,66 @@ def run():
             res.fail(('wire', pts[:4]), errs)
     return res.report(f'swap rule on {bands} bands, {len(filled)} filled strips, '
                       f'{len(wires)} wireframe strips ({total} edges)')
+
+
+def run_indexed():
+    """draw_strips_indexed: strips whose vertices are slot numbers draw exactly what draw_strip
+    draws when each strip is gathered into the strip arrays first: random vertex pools (some
+    vertices off the target, so those triangles are refused), random strips of 0 to 7 vertices
+    in random colours, both buffers; compared by VRAM hash and triangle-record count."""
+    from common import SCRATCH
+    mc = Machine()
+    L = mc.L
+    res = Result('indexed filled strips (draw_strips_indexed)')
+    random.seed(57)
+    SIZES, INDEX, COLORS = SCRATCH, SCRATCH + 0x100, SCRATCH + 0x200
+    cases = 0
+    for k in range(30):
+        npool = random.randrange(3, 40)
+        pool = []
+        for _ in range(npool):
+            x, y = random.randrange(W), random.randrange(H)
+            if random.random() < 0.08:                      # off the target
+                x = random.choice([-5, W + 3, 300])
+            pool.append((x, y))
+        strips, index = [], []
+        while len(strips) < random.randrange(1, 12):
+            n = random.choice([0, 1, 2, 3, 3, 4, 4, 5, 6, 7])
+            if len(index) + n > 256:
+                break
+            ids = [random.randrange(npool) for _ in range(n)]
+            strips.append((ids, 0x11 * random.randrange(1, 16)))
+            index += ids
+        for i, (x, y) in enumerate(pool):
+            mc.m(L['vsxl'] + i, x); mc.m(L['vsxh'] + i, x >> 8)
+            mc.m(L['vsy'] + i, y); mc.m(L['vsyh'] + i, y >> 8)
+        hashes = []
+        for method in ('gather', 'indexed'):
+            mc.call('begin_frame')
+            tn0 = mc.g(L['tn'])
+            if method == 'gather':
+                for ids, col in strips:
+                    if len(ids) < 3:
+                        continue
+                    for j, s in enumerate(ids):
+                        x, y = pool[s]
+                        mc.m(L['strip_x'] + j, x); mc.m(L['strip_xh'] + j, x >> 8)
+                        mc.m(L['strip_y'] + j, y); mc.m(L['strip_yh'] + j, y >> 8)
+                    mc.m(L['strip_n'], len(ids)); mc.m(L['strip_color'], col)
+                    mc.call('draw_strip')
+            else:
+                for j, (ids, col) in enumerate(strips):
+                    mc.m(SIZES + j, len(ids)); mc.m(COLORS + j, col)
+                for j, s in enumerate(index):
+                    mc.m(INDEX + j, s)
+                mc.m(L['istrip_n'], len(strips))
+                mc.set16('istrip_sizes', SIZES); mc.set16('istrip_index', INDEX); mc.set16('istrip_colors', COLORS)
+                mc.call('draw_strips_indexed')
+            hashes.append((mc.vram_hash(mc.buffer_base(), 150), mc.g(L['tn']) - tn0))
+            mc.call('end_frame')
+        cases += 1
+        if hashes[0] != hashes[1]:
+            res.fail(k, [f'gathered {hashes[0]}, indexed {hashes[1]}'])
+        if k % 2:
+            mc.m(L['draw_base'], mc.g(L['draw_base']) ^ 0xA0)
+    return res.report(f'{cases} sets of strips')
