@@ -103,7 +103,7 @@ Line drawing is batched: routines that add several lines end with
 erase them by replaying (or the visible window can simply be cleared:
 `vex_erase_mode`).
 
-See `docs/` for how to use the library. `../CHECKPOINT.md` records the design, measurements and known limitations in
+See `docs/` for how to use the library. `CHECKPOINT.md` records the design, measurements and known limitations in
 detail.
 
 ## Using it from C
@@ -134,6 +134,8 @@ Assembly demos and their data are in `demos/asm/`, the C demos in `demos/c/`.
 | `strips.s` | Filled twisting ribbon and wireframe tumbling ring (triangle strips). |
 | `icosa.s` | Perspective icosahedron with near-plane clipping. |
 | `teapot.s` | Wireframe Utah teapot mesh. |
+| `cube.s` | Filled, tumbling cube drawn into a double-buffered 64x64 sprite over a 320x240 display (`make run-cube`). |
+| `sphere.s` | Filled red/white checkerboard sphere (26 vertices, 48 triangles) bouncing in a sprite over a tiled background (`make run-sphere`; the background is made by `gen_background.py`). |
 
 The C ports `demos/c/minimal.c`, `sprites.c` and `icosa.c` draw the same frames as `minimal.s`,
 `sprites.s` and `icosa.s` (the tests compare them pixel for pixel).
@@ -149,10 +151,11 @@ before redistributing it.
 ```
 export PATH=~/cc65/bin:$PATH
 make                    # all demos → build/*.PRG
-make run-minimal | run-sprites | run-minimal-c | run-sprites-c | run-icosa-c | run | run-strips | run-icosa | run-teapot
+make run-cube | run-sphere | run-minimal | run-sprites | run-minimal-c | run-sprites-c | run-icosa-c | run | run-strips | run-icosa | run-teapot
 make bench | bench-strips | bench-ring | bench-icosa | bench-teapot
 make profile-xform | profile-mesh | profile-erase   # cycle-exact profiles over the emulator's MCP server
-make gif | gif-sprites | gif-strips | gif-icosa | gif-teapot
+python3 tests/profile_sprites.py [--save NAME] [--compare NAME]   # cube/sphere frames, per stage
+make gif | gif-sprites | gif-strips | gif-icosa | gif-teapot | gif-sphere
 make test               # all suites; make test TESTS=clip for a filter
 make clean
 ```

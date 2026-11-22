@@ -36,7 +36,8 @@ CLFLAGS  = -t cx16 -C cx16-asm.cfg -u __EXEHDR__ -g --asm-include-dir $(LIB)/inc
 OUTFILES = -l $(basename $@).lst -Ln $(basename $@).sym -m $(basename $@).map \
            -Wl --dbgfile,$(basename $@).dbg
 
-all: $(BUILD)/ottervex.lib $(BUILD)/LINESC.PRG $(BUILD)/CMINIMAL.PRG $(BUILD)/CSPRITES.PRG $(BUILD)/CICOSA.PRG $(BUILD)/MINIMAL.PRG $(BUILD)/SPRITES.PRG $(BUILD)/VECDEMO.PRG $(BUILD)/STRIPS.PRG $(BUILD)/ICOSA.PRG $(BUILD)/TEAPOT.PRG
+all: $(BUILD)/ottervex.lib $(BUILD)/LINESC.PRG $(BUILD)/CMINIMAL.PRG $(BUILD)/CSPRITES.PRG $(BUILD)/CICOSA.PRG $(BUILD)/MINIMAL.PRG $(BUILD)/SPRITES.PRG $(BUILD)/VECDEMO.PRG $(BUILD)/STRIPS.PRG $(BUILD)/ICOSA.PRG $(BUILD)/TEAPOT.PRG \
+     $(BUILD)/CUBE.PRG $(BUILD)/SPHERE.PRG
 
 $(BUILD):
 	mkdir -p $@
@@ -190,6 +191,43 @@ $(BUILD)/TEAPOTGIF.PRG: $(TEAPOT_SRC) | $(BUILD)
 $(BUILD)/teapot.inc: $(DEMOS)/asm/gen_teapot.py $(DEMOS)/asm/assets/teapot_bezier | $(BUILD)
 	cd $(DEMOS)/asm && $(PYTHON) gen_teapot.py ../../$@
 
+# The sprite demos (from mcpTest): a tumbling cube and a bouncing checkerboard sphere, drawn into
+# a 64x64 sprite over the full 320x240 display. They link their own library build with a 256x200
+# window (build/vex256/) and their own linker configuration (demos/asm/sprite-demo.cfg).
+VEX256 = $(BUILD)/vex256/ottervex.lib
+SPRITE_CFG = $(DEMOS)/asm/sprite-demo.cfg
+
+$(BUILD)/vex256:
+	mkdir -p $@
+
+$(BUILD)/vex256/ottervex.o: $(LIB)/src/ottervex.s $(LIB_SRC) | $(BUILD)/vex256
+	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) -D SCREEN_W=256 -D SCREEN_H=200 -l $(BUILD)/vex256/ottervex.lst -o $@ $<
+
+$(VEX256): $(BUILD)/vex256/ottervex.o
+	rm -f $@
+	$(AR65) a $@ $^
+
+$(BUILD)/background.inc: $(DEMOS)/asm/gen_background.py | $(BUILD)
+	$(PYTHON) $< $@
+
+# $(call sprite_demo,name): $(BUILD)/<NAME>.PRG from demos/asm/<name>.s
+define sprite_demo
+	$(CA65) -t cx16 -g -I $(LIB)/inc -I $(BUILD) $(2) -l $(basename $@).lst -o $(basename $@).o $(DEMOS)/asm/$(1).s
+	$(LD65) -C $(SPRITE_CFG) -Ln $(basename $@).sym -m $(basename $@).map --dbgfile $(basename $@).dbg -o $@ $(basename $@).o $(VEX256)
+endef
+
+$(BUILD)/CUBE.PRG: $(DEMOS)/asm/cube.s $(VEX256) $(SPRITE_CFG) $(wildcard $(LIB)/inc/*.inc) | $(BUILD)
+	$(call sprite_demo,cube)
+
+$(BUILD)/SPHERE.PRG: $(DEMOS)/asm/sphere.s $(BUILD)/background.inc $(VEX256) $(SPRITE_CFG) $(wildcard $(LIB)/inc/*.inc) | $(BUILD)
+	$(call sprite_demo,sphere)
+
+run-cube: $(BUILD)/CUBE.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+run-sphere: $(BUILD)/SPHERE.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
 # The transform profiling harness (tests/profile_transform.py loads it over MCP)
 $(BUILD)/XFORMBENCH.PRG: tests/profile/xform.s $(BUILD)/teapot.inc $(DEMO_DEPS) | $(BUILD)
 	$(CL65) $(CLFLAGS) -Ln $(basename $@).sym -m $(basename $@).map -o $@ tests/profile/xform.s $(LIBFILE)
@@ -216,6 +254,9 @@ profile-xform: $(BUILD)/XFORMBENCH.PRG
 
 profile-mesh: $(BUILD)/MESHBENCH.PRG
 	$(PYTHON) tests/profile_mesh.py
+
+profile-sprites: $(BUILD)/CUBE.PRG $(BUILD)/SPHERE.PRG
+	$(PYTHON) tests/profile_sprites.py
 
 profile-erase: $(BUILD)/MESHBENCH.PRG
 	$(PYTHON) tests/profile_erase.py
@@ -256,10 +297,13 @@ bench-icosa: $(BUILD)/ICOSABENCH.PRG
 bench-teapot: $(BUILD)/TEAPOTBENCH.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
 
-# Recordings go to build/<demo>.gif (vecdemo, strips, icosa, teapot). They run at normal
-# speed (in -warp mode the emulator skips screen updates, which leaves gaps in
-# the recording). The emulator stays open after the program ends, so close it
-# (SIGTERM, which finishes writing the GIF) once the program prints its report.
+# Recordings go to build/<demo>.gif (vecdemo, strips, sprites, icosa, teapot, sphere). They run at
+# normal speed (in -warp mode the emulator renders only one frame in 64, which leaves gaps in the
+# recording), windowless. The emulator stays open after the program ends, so close it (SIGTERM,
+# which finishes writing the GIF) once the program prints its report. The emulator's raw recording
+# (<demo>-raw.gif: every video frame, each with a 2 cs delay) plays slow; tools/retime_gif.py makes
+# <demo>.gif from it: identical consecutive frames merged into one, each picture shown as long as
+# the machine showed it (59.52 Hz video frames), stutter included.
 gif: $(BUILD)/GIF.PRG
 	$(call record_gif,$<,$(BUILD)/vecdemo.gif)
 
@@ -272,26 +316,31 @@ gif-sprites: $(BUILD)/SPRITESGIF.PRG
 gif-icosa: $(BUILD)/ICOSAGIF.PRG
 	$(call record_gif,$<,$(BUILD)/icosa.gif)
 
+# One horizontal round trip of the sphere, recorded over MCP and re-timed to real speed
+gif-sphere: $(BUILD)/SPHERE.PRG
+	$(PYTHON) tools/record_sphere_gif.py $(BUILD)/sphere.gif
+
 gif-teapot: $(BUILD)/TEAPOTGIF.PRG
 	$(call record_gif,$<,$(BUILD)/teapot.gif)
 
 # record_gif program, gif-file
 define record_gif
-	rm -f $(2)
-	$(X16EMU) $(EMUFLAGS) -echo -prg $(1) -run -gif $(2),wait > $(BUILD)/gif.log 2>&1 & \
+	rm -f $(2) $(basename $(2))-raw.gif
+	$(X16EMU) $(EMUFLAGS) -nowindow -echo -prg $(1) -run -gif $(basename $(2))-raw.gif,wait > $(BUILD)/gif.log 2>&1 & \
 	pid=$$!; \
 	while kill -0 $$pid 2> /dev/null && ! grep -qa VSYNCS $(BUILD)/gif.log; do sleep 1; done; \
 	kill -TERM $$pid 2> /dev/null; wait $$pid; \
 	grep -a VSYNCS $(BUILD)/gif.log; rm -f $(BUILD)/gif.log
+	$(PYTHON) tools/retime_gif.py $(basename $(2))-raw.gif $(2)
 endef
 
 # Runs the test suite in the emulator's testbench mode (headless). TESTS selects
 # suites by name, e.g. "make test TESTS=clip" or "make test TESTS='shapes wire'".
-test: $(BUILD)/VECDEMO.PRG $(BUILD)/helpers.bin $(BUILD)/LINESCTEST.PRG $(BUILD)/LINESCRUN.PRG $(BUILD)/CAPITEST.PRG $(CDEMO_TESTS)
+test: $(BUILD)/VECDEMO.PRG $(BUILD)/CUBE.PRG $(BUILD)/SPHERE.PRG $(BUILD)/helpers.bin $(BUILD)/LINESCTEST.PRG $(BUILD)/LINESCRUN.PRG $(BUILD)/CAPITEST.PRG $(CDEMO_TESTS)
 	cd tests && $(PYTHON) run_tests.py $(TESTS)
 
 clean:
 	rm -rf $(BUILD) tests/__pycache__
 
-.PHONY: all run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
-        bench-icosa bench-teapot profile-xform profile-mesh profile-erase gif gif-sprites gif-strips gif-icosa gif-teapot test clean
+.PHONY: all run-cube run-sphere run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
+        bench-icosa bench-teapot profile-xform profile-mesh profile-erase profile-sprites gif gif-sprites gif-strips gif-icosa gif-teapot gif-sphere test clean

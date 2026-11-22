@@ -1,0 +1,493 @@
+.setcpu "65C02"
+
+VEX_SCREEN_W = 256
+VEX_SCREEN_H = 200
+.include "vera.inc"
+.include "ottervex.inc"
+
+GETIN = $FFE4
+VERA_DC_VSTART = $9F2B
+VERA_DC_VSTOP = $9F2C
+VERA_L0_HSCROLL_L = $9F30
+GRID_MAP = $00000
+GRID_TILE = $01000
+GRID_PALETTE = $1FA1C          ; Colors 14 and 15; sphere uses 9 and 13.
+SPRITE_IMAGE0 = $14000
+SPRITE_IMAGE1 = $14800
+SPRITE_ATTR = $1FC08            ; Sprite 1; sprite 0 belongs to the mouse.
+SPRITE_SIZE = 64
+DISPLAY_W = 320
+DISPLAY_H = 240
+BALL_RADIUS = 24
+LEFT_WALL = BALL_RADIUS
+RIGHT_WALL = DISPLAY_W - 1 - BALL_RADIUS
+FLOOR_Y = DISPLAY_H - 1 - BALL_RADIUS - 32
+PEAK_Y = 47
+HORIZONTAL_SPEED = $0140        ; 8.8 fixed point: 1.25 pixels per VSYNC.
+BOUNCE_PERIOD = 114
+VERTEX_COUNT = 26
+FACE_COUNT = 32
+
+.segment "LOADADDR"
+        .word $0801
+
+.segment "EXEHDR"
+        .word basic_end
+        .word 10
+        .byte $9E, "2061", 0
+basic_end:
+        .word 0
+
+.segment "BSS"
+phase_lo:       .res 2
+phase_hi:       .res 2
+spin_lo:        .res 2
+spin_hi:        .res 2
+ball_x:         .res 2
+ball_y:         .res 1
+moving_left:    .res 1
+bounce_phase:   .res 1
+ball_x_frac:    .res 1
+last_vsync:     .res 1
+elapsed:        .res 1
+old_vstart:     .res 1
+old_vstop:      .res 1
+old_mapbase:    .res 1
+old_scroll:     .res 4
+saved_zp:       .res $57
+saved_sprite:   .res 8
+sprite_buffer:  .res 1
+sprite_x:       .res 2
+sprite_y:       .res 2
+
+.segment "RODATA"
+.include "background.inc"
+
+.segment "CODE"
+start:
+        ldx #$56
+:       lda $A9,x              ; OtterVeX shares this zero page with BASIC.
+        sta saved_zp,x
+        dex
+        bpl :-
+        ldx #1
+:       stz phase_lo,x
+        lda initial_phase,x
+        sta phase_hi,x
+        lda rate_lo,x
+        sta spin_lo,x
+        lda rate_hi,x
+        sta spin_hi,x
+        dex
+        bpl :-
+        lda #< (DISPLAY_W/2)
+        sta ball_x
+        stz ball_x+1
+        stz ball_x_frac
+        stz moving_left
+        lda #BOUNCE_PERIOD/2
+        sta bounce_phase
+        tax
+        lda bounce_y,x
+        sta ball_y
+        jsr vex_save_state
+        stz VERA_CTRL
+        lda VERA_L0_MAPBASE
+        sta old_mapbase
+        ldx #3
+:       lda VERA_L0_HSCROLL_L,x
+        sta old_scroll,x
+        dex
+        bpl :-
+        jsr sprite_address
+        ldx #0
+:       lda VERA_DATA0
+        sta saved_sprite,x
+        inx
+        cpx #8
+        bne :-
+        lda #<(SPRITE_ATTR+6)
+        sta VERA_ADDR_L
+        stz VERA_DATA0
+        stz sprite_buffer
+        lda #DCSEL1
+        sta VERA_CTRL
+        lda VERA_DC_VSTART
+        sta old_vstart
+        lda VERA_DC_VSTOP
+        sta old_vstop
+        jsr vex_init_video
+        jsr init_background
+        lda #DCSEL1
+        sta VERA_CTRL
+        stz VERA_DC_HSTART
+        lda #DISPLAY_W/2
+        sta VERA_DC_HSTOP
+        stz VERA_DC_VSTART
+        lda #DISPLAY_H
+        sta VERA_DC_VSTOP
+        jsr vex_install_irq
+        lda vex_frames
+        sta last_vsync
+
+frame:
+        ldx sprite_buffer
+        stz vex_spr_addr
+        lda image_mid,x
+        sta vex_spr_addr+1
+        lda #^SPRITE_IMAGE0
+        sta vex_spr_addr+2
+        lda #SPRITE_SIZE
+        sta vex_spr_size
+        jsr vex_target_sprite
+        jsr vex_clear_target
+        jsr transform_sphere
+vertices_ready:
+        jsr draw_faces
+        jsr vex_target_screen
+        jsr vex_wait_vsync
+        jsr show_sprite
+frame_shown:
+        lda vex_frames
+        tax
+        sec
+        sbc last_vsync
+        stx last_vsync
+        sta elapsed
+        beq check_key
+animate:
+        jsr advance_motion
+        ldx #1
+:       clc
+        lda phase_lo,x
+        adc spin_lo,x
+        sta phase_lo,x
+        lda phase_hi,x
+        adc spin_hi,x
+        sta phase_hi,x
+        dex
+        bpl :-
+        dec elapsed
+        bne animate
+check_key:
+        jsr GETIN
+        bne quit
+        jmp frame
+
+quit:
+        lda #DCSEL1
+        sta VERA_CTRL
+        lda old_vstart
+        sta VERA_DC_VSTART
+        lda old_vstop
+        sta VERA_DC_VSTOP
+        jsr sprite_address
+        ldx #0
+:       lda saved_sprite,x
+        sta VERA_DATA0
+        inx
+        cpx #8
+        bne :-
+        lda old_mapbase
+        sta VERA_L0_MAPBASE
+        ldx #3
+:       lda old_scroll,x
+        sta VERA_L0_HSCROLL_L,x
+        dex
+        bpl :-
+        jsr vex_restore_state
+        ldx #$56
+:       lda saved_zp,x
+        sta $A9,x
+        dex
+        bpl :-
+finished:
+        rts
+
+init_background:
+        lda #DCSEL2
+        sta VERA_CTRL
+        stz FX_CTRL
+        stz VERA_CTRL
+        lda #<GRID_MAP
+        sta VERA_ADDR_L
+        lda #>GRID_MAP
+        sta VERA_ADDR_M
+        lda #$10
+        sta VERA_ADDR_H
+.repeat 8, P
+        ldx #0
+:       lda background_map+P*256,x
+        sta VERA_DATA0
+        inx
+        bne :-
+.endrepeat
+        lda #<GRID_TILE
+        sta VERA_ADDR_L
+        lda #>GRID_TILE
+        sta VERA_ADDR_M
+.repeat (background_tiles_end-background_tiles)/256, P
+        ldx #0
+:       lda background_tiles+P*256,x
+        sta VERA_DATA0
+        inx
+        bne :-
+.endrepeat
+        lda #<GRID_PALETTE
+        sta VERA_ADDR_L
+        lda #>GRID_PALETTE
+        sta VERA_ADDR_M
+        lda #$11
+        sta VERA_ADDR_H
+        ldx #0
+:       lda grid_palette,x
+        sta VERA_DATA0
+        inx
+        cpx #4
+        bne :-
+        lda #$02                ; 4bpp tiles, 32x32 map.
+        sta VERA_L0_CONFIG
+        lda #GRID_MAP >> 9
+        sta VERA_L0_MAPBASE
+        lda #(GRID_TILE >> 9) | $03
+        sta VERA_L0_TILEBASE     ; 16x16 tile dimensions.
+        ldx #3
+:       stz VERA_L0_HSCROLL_L,x
+        dex
+        bpl :-
+        rts
+
+sprite_address:
+        lda #DCSEL2             ; Raw attributes must overwrite zero nibbles too.
+        sta VERA_CTRL
+        stz FX_CTRL
+        stz VERA_CTRL
+        lda #<SPRITE_ATTR
+        sta VERA_ADDR_L
+        lda #>SPRITE_ATTR
+        sta VERA_ADDR_M
+        lda #$11
+        sta VERA_ADDR_H
+        rts
+
+show_sprite:
+        sec
+        lda ball_x
+        sbc #SPRITE_SIZE/2
+        sta sprite_x
+        lda ball_x+1
+        sbc #0
+        and #3                  ; VERA positions wrap at 1024, allowing negatives.
+        sta sprite_x+1
+        sec
+        lda ball_y
+        sbc #SPRITE_SIZE/2
+        sta sprite_y
+        lda #0
+        sbc #0
+        and #3
+        sta sprite_y+1
+        jsr sprite_address
+        ldx sprite_buffer
+        lda image_attr,x
+        sta VERA_DATA0
+        lda #(SPRITE_IMAGE0 >> 13) & $0F
+        sta VERA_DATA0
+        lda sprite_x
+        sta VERA_DATA0
+        lda sprite_x+1
+        sta VERA_DATA0
+        lda sprite_y
+        sta VERA_DATA0
+        lda sprite_y+1
+        sta VERA_DATA0
+        lda #$0C
+        sta VERA_DATA0
+        lda #$F0                ; 64x64, palette offset 0.
+        sta VERA_DATA0
+        lda VERA_DC_VIDEO
+        ora #$40
+        sta VERA_DC_VIDEO
+        lda sprite_buffer
+        eor #1
+        sta sprite_buffer
+        rts
+
+advance_motion:
+        lda moving_left
+        bne move_left
+        clc
+        lda ball_x_frac
+        adc #<HORIZONTAL_SPEED
+        sta ball_x_frac
+        lda ball_x
+        adc #>HORIZONTAL_SPEED
+        sta ball_x
+        lda ball_x+1
+        adc #0
+        sta ball_x+1
+        cmp #>RIGHT_WALL
+        bcc vertical_move
+        bne hit_right
+        lda ball_x
+        cmp #<RIGHT_WALL
+        bcc vertical_move
+hit_right:
+        sec                     ; Reflect overshoot instead of losing speed.
+        lda #0
+        sbc ball_x_frac
+        sta ball_x_frac
+        lda #<(2*RIGHT_WALL)
+        sbc ball_x
+        sta ball_x
+        lda #>(2*RIGHT_WALL)
+        sbc ball_x+1
+        sta ball_x+1
+        lda #1
+        sta moving_left
+        jsr reverse_spin
+        bra vertical_move
+move_left:
+        sec
+        lda ball_x_frac
+        sbc #<HORIZONTAL_SPEED
+        sta ball_x_frac
+        lda ball_x
+        sbc #>HORIZONTAL_SPEED
+        sta ball_x
+        lda ball_x+1
+        sbc #0
+        sta ball_x+1
+        bne vertical_move
+        lda ball_x
+        cmp #LEFT_WALL
+        bcc hit_left
+        bne vertical_move
+        lda ball_x_frac
+        bne vertical_move
+hit_left:
+        sec
+        lda #0
+        sbc ball_x_frac
+        sta ball_x_frac
+        lda #2*LEFT_WALL
+        sbc ball_x
+        sta ball_x
+        lda #0
+        sbc ball_x+1
+        sta ball_x+1
+        stz moving_left
+        jsr reverse_spin
+vertical_move:
+        inc bounce_phase
+        lda bounce_phase
+        cmp #BOUNCE_PERIOD
+        bne :+
+        stz bounce_phase
+:       ldx bounce_phase
+        lda bounce_y,x
+        sta ball_y
+        rts
+
+reverse_spin:
+        sec
+        lda #0
+        sbc spin_lo
+        sta spin_lo
+        lda #0
+        sbc spin_hi
+        sta spin_hi
+        rts
+
+transform_sphere:
+        lda phase_hi            ; yaw then pitch, on the VERA multiplier (vex_transform)
+        sta vex_xf_yaw
+        lda phase_hi+1
+        sta vex_xf_pitch
+        jsr vex_xf_rotate
+        stz vex_xf_t            ; translation (0, 0, 200): the camera distance
+        stz vex_xf_t+1
+        stz vex_xf_t+2
+        stz vex_xf_t+3
+        lda #200
+        sta vex_xf_t+4
+        stz vex_xf_t+5
+        lda #VERTEX_COUNT
+        sta vex_xf_n
+        lda #<xf_source
+        sta vex_xf_src
+        lda #>xf_source
+        sta vex_xf_src+1
+        jsr vex_xf_dst_strip
+        jsr vex_transform       ; camera space into vex_strip_x/y/z
+        ldx #VERTEX_COUNT                ; and all of them projected at once into the vertex slots
+        jmp vex_project_verts
+
+draw_faces:                     ; every face from the projected vertex pool (the slots)
+        lda #FACE_COUNT
+        sta vex_istrip_n
+        lda #<face_sizes
+        sta vex_istrip_sizes
+        lda #>face_sizes
+        sta vex_istrip_sizes+1
+        lda #<face_strips
+        sta vex_istrip_index
+        lda #>face_strips
+        sta vex_istrip_index+1
+        lda #<face_colors
+        sta vex_istrip_colors
+        lda #>face_colors
+        sta vex_istrip_colors+1
+        jmp vex_draw_strips_indexed
+
+.segment "RODATA"
+grid_palette: .byte $CC, $0C, $1A, $0B  ; Light gray $CCC, magenta $B1A.
+image_mid:     .byte >SPRITE_IMAGE0, >SPRITE_IMAGE1
+image_attr:    .byte <(SPRITE_IMAGE0 >> 5), <(SPRITE_IMAGE1 >> 5)
+initial_phase: .byte 24, 40
+rate_lo:       .lobytes $00A7, $007B
+rate_hi:       .hibytes $00A7, $007B
+
+; Normalize the height to keep the apex exact with a whole-VSYNC period.
+bounce_y:
+.repeat BOUNCE_PERIOD, T
+        .byte FLOOR_Y - (4*(FLOOR_Y-PEAK_Y)*T*(BOUNCE_PERIOD-T))/(BOUNCE_PERIOD*BOUNCE_PERIOD)
+.endrepeat
+
+; North pole, three eight-vertex latitude rings, then south pole; radius 24.
+; The vertices: x, y, z
+.define VX_LIST 0, 17, 12, 0, -12, -17, -12, 0, 12, 24, 17, 0, -17, -24, -17, 0, 17, 17, 12, 0, -12, -17, -12, 0, 12, 0
+.define VY_LIST -24, -17, -17, -17, -17, -17, -17, -17, -17, 0, 0, 0, 0, 0, 0, 0, 0, 17, 17, 17, 17, 17, 17, 17, 17, 24
+.define VZ_LIST 0, 0, 12, 17, 12, 0, -12, -17, -12, 0, 17, 24, 17, 0, -17, -24, -17, 0, 12, 17, 12, 0, -12, -17, -12, 0
+; ... as vex_transform reads them: six arrays, x/y/z low bytes then high bytes
+xf_source:
+        .lobytes VX_LIST
+        .hibytes VX_LIST
+        .lobytes VY_LIST
+        .hibytes VY_LIST
+        .lobytes VZ_LIST
+        .hibytes VZ_LIST
+; One strip per checker: polar triangles and outward-wound middle quads.
+face_strips:
+.repeat 8, I
+        .byte 0, 1+I, 1+((I+1) .mod 8)
+.endrepeat
+.repeat 2, B
+    .repeat 8, I
+        .byte 1+8*B+I, 9+8*B+I
+        .byte 1+8*B+((I+1) .mod 8), 9+8*B+((I+1) .mod 8)
+    .endrepeat
+.endrepeat
+.repeat 8, I
+        .byte 17+I, 25, 17+((I+1) .mod 8)
+.endrepeat
+face_sizes:
+        .byte 3, 3, 3, 3, 3, 3, 3, 3
+        .byte 4, 4, 4, 4, 4, 4, 4, 4
+        .byte 4, 4, 4, 4, 4, 4, 4, 4
+        .byte 3, 3, 3, 3, 3, 3, 3, 3
+face_colors:
+        .byte $99, $DD, $99, $DD, $99, $DD, $99, $DD
+        .byte $DD, $99, $DD, $99, $DD, $99, $DD, $99
+        .byte $99, $DD, $99, $DD, $99, $DD, $99, $DD
+        .byte $DD, $99, $DD, $99, $DD, $99, $DD, $99
