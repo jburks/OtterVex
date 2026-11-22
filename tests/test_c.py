@@ -10,9 +10,10 @@ import signal
 import subprocess
 import time
 
-from common import BUILD, COPY, PAGES, Machine, Result
+from common import BUILD, COPY, PAGES, SCRATCH, Machine, Result
+from emulator import EMU, ROM
 
-DST = 0x7000                       # read-back buffer (the helper's default, $5000, is in the program)
+DST = SCRATCH                      # read-back buffer (32 pages: all of the banked-RAM scratch)
 ENTRY = 0x080D                     # crt0, after the BASIC stub
 LINES, FRAMES = 12, 3
 BUFFERS = (0x00000, 0x0A000)       # the two screen buffers
@@ -59,8 +60,7 @@ def run():
     got = [vram(c, b, BUFSIZE) for b in BUFFERS]
 
     # The real VSYNC wait (the test bench has no VSYNC): 120 frames take about 2 s.
-    emu = os.environ.get('X16EMU_DIR', os.path.join(os.path.dirname(BUILD), '..', 'x16-emulator'))
-    proc = subprocess.Popen([os.path.join(emu, 'build', 'x16emu'), '-rom', os.path.join(emu, 'build', 'rom.bin'),
+    proc = subprocess.Popen([EMU, '-nowindow', '-rom', ROM,
                              '-prg', os.path.join(BUILD, 'LINESCRUN.PRG'), '-run', '-echo'],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     signal.alarm(0)                                    # the testbench leaves its timeout armed

@@ -10,6 +10,8 @@ SCREEN_H     = 240
 ; Ways to erase the draw buffer at the start of a frame (erase_mode)
 ERASE_REDRAW = 0                ; redraw what was drawn there, in color 0
 ERASE_FILL   = 1                ; clear the visible window with 32-bit cache writes
+ERASE_RECT   = 2                ; clear only the rectangle the program said it drew in
+ERASE_AUTO   = 3                ; clear only the rectangle the library tracked (lines, triangles)
 .ifndef ERASE_MODE
 ERASE_MODE   = ERASE_FILL       ; default; override with --asm-define ERASE_MODE=0
 .endif

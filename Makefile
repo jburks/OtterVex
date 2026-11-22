@@ -3,9 +3,13 @@ CA65     ?= ca65
 LD65     ?= ld65
 AR65     ?= ar65
 PYTHON   ?= python3
-EMU_DIR  ?= ../x16-emulator/build
-X16EMU   ?= $(EMU_DIR)/x16emu
-EMUFLAGS ?= -rom $(EMU_DIR)/rom.bin -scale 2
+# The emulator's repository folder (program build/x16emu, ROM build/rom.bin, test bench testbench/): the one
+# setting for the demos, tests and profilers, exported to them. Override with make X16EMU_DIR=...
+X16EMU_DIR ?= ../x16-emu-stable
+override X16EMU_DIR := $(abspath $(X16EMU_DIR))
+export X16EMU_DIR
+X16EMU   ?= $(X16EMU_DIR)/build/x16emu
+EMUFLAGS ?= -rom $(X16EMU_DIR)/build/rom.bin -scale 2
 
 # Everything generated (programs, listings, symbols, tables, GIFs) goes here.
 BUILD    := build
@@ -186,6 +190,14 @@ $(BUILD)/TEAPOTGIF.PRG: $(TEAPOT_SRC) | $(BUILD)
 $(BUILD)/teapot.inc: $(DEMOS)/asm/gen_teapot.py $(DEMOS)/asm/assets/teapot_bezier | $(BUILD)
 	cd $(DEMOS)/asm && $(PYTHON) gen_teapot.py ../../$@
 
+# The transform profiling harness (tests/profile_transform.py loads it over MCP)
+$(BUILD)/XFORMBENCH.PRG: tests/profile/xform.s $(BUILD)/teapot.inc $(DEMO_DEPS) | $(BUILD)
+	$(CL65) $(CLFLAGS) -Ln $(basename $@).sym -m $(basename $@).map -o $@ tests/profile/xform.s $(LIBFILE)
+
+# The mesh-phase profiling harness (tests/profile_mesh.py)
+$(BUILD)/MESHBENCH.PRG: tests/profile/mesh.s $(BUILD)/teapot.inc $(DEMO_DEPS) | $(BUILD)
+	$(CL65) $(CLFLAGS) -Ln $(basename $@).sym -m $(basename $@).map -o $@ tests/profile/mesh.s $(LIBFILE)
+
 # The library's tables, and the main demo's own
 $(BUILD)/tables.inc: $(LIB)/src/gen_tables.py | $(BUILD)
 	$(PYTHON) $< $@
@@ -197,6 +209,16 @@ $(BUILD)/demo_tables.inc: $(DEMOS)/asm/gen_demo_tables.py | $(BUILD)
 $(BUILD)/helpers.bin: tests/helpers.s | $(BUILD)
 	$(CA65) -o $(BUILD)/helpers.o $<
 	$(LD65) -t none -o $@ $(BUILD)/helpers.o
+
+# Cycle-exact profile of the vertex transform (old software transform against vex_transform), over MCP
+profile-xform: $(BUILD)/XFORMBENCH.PRG
+	$(PYTHON) tests/profile_transform.py
+
+profile-mesh: $(BUILD)/MESHBENCH.PRG
+	$(PYTHON) tests/profile_mesh.py
+
+profile-erase: $(BUILD)/MESHBENCH.PRG
+	$(PYTHON) tests/profile_erase.py
 
 run-minimal: $(BUILD)/MINIMAL.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run
@@ -272,4 +294,4 @@ clean:
 	rm -rf $(BUILD) tests/__pycache__
 
 .PHONY: all run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
-        bench-icosa bench-teapot gif gif-sprites gif-strips gif-icosa gif-teapot test clean
+        bench-icosa bench-teapot profile-xform profile-mesh profile-erase gif gif-sprites gif-strips gif-icosa gif-teapot test clean

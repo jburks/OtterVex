@@ -10,11 +10,13 @@ def run():
     L = mc.L
     res = Result('line records')
     random.seed(3)
-    cases = [(0, 0, 0, 0), (10, 10, 20, 20), (0, 0, 16, 5), (0, 0, 17, 5), (0, 0, 319, 239),
-             (0, 239, 319, 0), (5, 0, 300, 7), (100, 0, 101, 239), (0, 0, 255, 100),
-             (0, 0, 256, 100), (0, 0, 259, 173), (319, 100, 0, 120), (50, 200, 60, 10),
-             (7, 153, 300, 153), (300, 160, 7, 150), (1, 1, 1, 200), (318, 5, 319, 6)]
-    cases += [(random.randrange(320), random.randrange(240), random.randrange(320), random.randrange(240))
+    # Windows are at most 256 pixels wide, so line_core takes single-byte x (and y): the high
+    # bytes of the vertex slots are not looked at.
+    cases = [(0, 0, 0, 0), (10, 10, 20, 20), (0, 0, 16, 5), (0, 0, 17, 5), (0, 0, 255, 239),
+             (0, 239, 255, 0), (5, 0, 250, 7), (100, 0, 101, 239), (0, 0, 255, 100),
+             (0, 0, 255, 255 - 16), (0, 0, 200, 173), (255, 100, 0, 120), (50, 200, 60, 10),
+             (7, 153, 250, 153), (250, 160, 7, 150), (1, 1, 1, 200), (254, 5, 255, 6)]
+    cases += [(random.randrange(256), random.randrange(240), random.randrange(256), random.randrange(240))
               for _ in range(80)]
     for k, (x0, y0, x1, y1) in enumerate(cases):
         if k % 40 == 0:

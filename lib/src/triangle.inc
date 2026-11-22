@@ -245,6 +245,10 @@ record: lda tcolor
         lda curbuf              ; a sprite's triangles are not kept for erasing
         cmp #2
         bcs fill
+        bit trk_on              ; ERASE_AUTO: widen the frame's rectangle to the triangle
+        bpl :+
+        jsr track_tri
+:
         lda tn                  ; keep the setup for erasing; if the list is
         cmp #MAXTRI             ; full, flag the buffer for a full clear
         bcc :+
@@ -445,6 +449,28 @@ next:   lda VERA_DATA0          ; step the other half; ADDR0 = the next row
         dec tr_cnt
         bne row
 ret:    rts
+.endproc
+
+; track_tri: widen trk_x0..y1 to cover the vertices tx/ty+0, +1, +2 (on screen, single bytes)
+.proc track_tri
+        ldx #2
+vert:   lda tx,x
+        cmp trk_x0
+        bcs :+
+        sta trk_x0
+:       cmp trk_x1
+        bcc :+
+        sta trk_x1
+:       lda ty,x
+        cmp trk_y0
+        bcs :+
+        sta trk_y0
+:       cmp trk_y1
+        bcc :+
+        sta trk_y1
+:       dex
+        bpl vert
+        rts
 .endproc
 
 ; trec_ptr: trp = the address of triangle record A

@@ -10,9 +10,9 @@ sheet of 150 vertices (more than 128)."""
 import math
 import random
 
-from common import Machine, Result, clip, edge3d_ends, facing3d, line_record, projected
+from common import SCRATCH, Machine, Result, clip, edge3d_ends, facing3d, line_record, projected
 
-FACES, EDGES = 0x8000, 0x8400                   # mesh tables, in free RAM
+FACES, EDGES = SCRATCH, SCRATCH + 0x400        # mesh tables, in the banked-RAM test scratch
 
 
 def edge_list(faces):
@@ -90,9 +90,12 @@ def run():
                 a, b, c, d = j * 15 + i, j * 15 + i + 1, (j + 1) * 15 + i, (j + 1) * 15 + i + 1
                 faces += [(a, b, c), (b, d, c)]
         cases.append(('large sheet', pts, faces))
+    tri = [(0, 0, 200), (40, 0, 200), (0, 40, 200)]
+    cases.append(('no faces, no edges', tri, []))     # empty lists must draw nothing and not hang
+    cases.append(('no edges', tri, [(0, 2, 1)]))
     total = crossing = 0
     for k, (kind, pts, faces) in enumerate(cases):
-        edges = edge_list(faces)
+        edges = [] if kind == 'no edges' else edge_list(faces)
         mc.call('begin_frame')
         for i, (x, y, z) in enumerate(pts):
             for name, v in (('strip_x', x), ('strip_y', y), ('strip_z', z)):

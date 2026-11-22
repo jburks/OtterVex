@@ -7,10 +7,10 @@ bit-identical; a mismatch means a wrapper, data layout or arithmetic port is wro
 """
 import os
 
-from common import BUILD, COPY, PAGES, Machine, Result
+from common import BUILD, COPY, PAGES, SCRATCH, Machine, Result
 
 ENTRY = 0x080D
-DST = 0x7800                       # read-back page (not used by either program)
+DST = SCRATCH                      # read-back page (banked-RAM test scratch)
 BUFFERS = (0x00000, 0x0A000)
 IMAGES = (('image A0', 0x14000, 8), ('image A1', 0x14800, 8),
           ('image B0', 0x15000, 2), ('image B1', 0x15200, 2))

@@ -33,6 +33,8 @@ VEX_SCREEN_H        = 240       ; screen window height, at most 240
 .endif
 VEX_ERASE_REDRAW    = 0         ; vex_erase_mode: erase a frame by redrawing it in color 0
 VEX_ERASE_FILL      = 1         ;   ... or by clearing the window
+VEX_ERASE_RECT      = 2         ;   ... or by clearing the rectangle vex_dirty_* said was drawn
+VEX_ERASE_AUTO      = 3         ;   ... or by clearing the rectangle the library saw drawn
 VEX_MAX_SHAPE_VERTS = 32        ; vertices in a shape
 VEX_MAX_STRIP       = 48        ; vertices in a triangle strip
 VEX_MAX_VERTS       = 248       ; vertices in a mesh (the vex_strip_* arrays)
@@ -67,6 +69,14 @@ VEX_PROJ_SIZE       = 1024      ; z must be below this to project
 ; Meshes: inputs the strip arrays and vex_mesh_*
 .import vex_draw_mesh_wire
 
+; Transform: matrix (8.8, 256 = 1.0) and translation applied to vertices, into the strip
+; arrays. Inputs vex_xf_m (9 words), vex_xf_t (3 words), vex_xf_n, vex_xf_src (six arrays
+; of n bytes: x lo, x hi, y lo, y hi, z lo, z hi) and vex_xf_dst (six words: the addresses
+; of the six output arrays, same order; vex_xf_dst_strip points them at the strip arrays).
+; vex_xf_rotate sets vex_xf_m to yaw (vex_xf_yaw) then pitch (vex_xf_pitch).
+.import vex_transform, vex_xf_rotate, vex_xf_dst_strip
+.import vex_xf_m, vex_xf_t, vex_xf_n, vex_xf_src, vex_xf_dst, vex_xf_yaw, vex_xf_pitch
+
 ; Projection (after vex_mult_begin): inputs vex_px3/py3/pz3, outputs vex_prx/pry
 .import vex_project
 
@@ -91,6 +101,9 @@ VEX_PROJ_SIZE       = 1024      ; z must be below this to project
 
 ; Frame control
 .import vex_draw_base, vex_erase_mode
+; ERASE_RECT: the rectangle (inclusive, window pixels) the frame draws within; set during a
+; frame, whole window at vex_begin_frame
+.import vex_dirty_x0, vex_dirty_y0, vex_dirty_x1, vex_dirty_y1
 
 ; Render target inputs
 .import vex_spr_addr, vex_spr_size

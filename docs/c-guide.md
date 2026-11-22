@@ -11,6 +11,7 @@ speed; only the calls and any per-frame arithmetic you write in C cost extra (se
 - [The frame](#the-frame)
 - [Drawing](#drawing)
 - [Data: shapes, strips and meshes](#data-shapes-strips-and-meshes)
+- [Transforming vertices](#transforming-vertices)
 - [Drawing into sprites](#drawing-into-sprites)
 - [Rules](#rules)
 - [Configuration](#configuration)
@@ -25,8 +26,8 @@ speed; only the calls and any per-frame arithmetic you write in C cost extra (se
 | `build/ottervex.lib` | The library (`make build/ottervex.lib`): the engine, shared with assembly programs, and the C wrappers, which only C programs link. |
 | `lib/c/cx16-ottervex.cfg` | The linker configuration to use instead of cc65's `cx16.cfg`. |
 
-The library keeps its zero-page variables (68 bytes) in the upper zero page,
-`$A9`-`$EC`, which BASIC would use and a C program does not; cc65's own `cx16.cfg`
+The library keeps its zero-page variables (70 bytes) in the upper zero page,
+`$A9`-`$EE`, which BASIC would use and a C program does not; cc65's own `cx16.cfg`
 gives the C runtime and your program the rest of the zero page, which is why the
 configuration differs. Nothing else is different: the program starts, runs and
 returns to BASIC as usual.
@@ -91,7 +92,8 @@ Every frame is `vex_begin_frame`, your drawing, `vex_end_frame`, then
 | `vex_end_frame()` | Finishes the frame's drawing. |
 | `vex_wait_vsync()` | Sleeps the CPU until VSYNC, shows the frame, and returns the VSYNCs since the last call (1 at 60 fps, 2 at 30 fps...): use it to keep animation speed constant. |
 | `vex_flip()` | Shows the frame without waiting, for your own pacing. |
-| `vex_set_erase_mode(m)` | `VEX_ERASE_FILL` (the default) or `VEX_ERASE_REDRAW`: see [Concepts](concepts.md). |
+| `vex_set_erase_mode(m)` | `VEX_ERASE_FILL` (the default), `VEX_ERASE_REDRAW`, `VEX_ERASE_RECT` or `VEX_ERASE_AUTO` (the library tracks what is drawn and clears only that; `demos/c/icosa.c` uses it): see [Concepts](concepts.md#erasing). |
+| `vex_set_dirty_rect(x0, y0, x1, y1)` | With `VEX_ERASE_RECT`: the rectangle (inclusive, window pixels) this frame draws in, which is all that is cleared when this buffer is next erased. Call any time before `vex_end_frame`; a frame that does not is cleared completely. |
 
 ## Drawing
 
@@ -150,6 +152,29 @@ the library offers `vex_smul7(a, b)`, `(a * b) >> 7` on signed bytes (so that 12
 is 1.0), and `vex_sintab[256]`, `127 * sin(2 pi a / 256)`; the cosine is
 `vex_sintab[(a + 64) & 255]`.
 
+## Transforming vertices
+
+Rotating vertices in C with `vex_smul7` costs about 3,500 cycles a vertex. Let VERA do it:
+`vex_transform` applies a matrix and a translation to a whole list at about 380 cycles a
+vertex (see [Reference](reference.md#transforming-vertices)).
+
+```c
+static unsigned char src[6 * NVERT];    /* x low, x high, y low, y high, z low, z high */
+...
+vex_rotate(yaw, pitch);                 /* vex_xf_m = yaw, then pitch (256 = a turn) */
+vex_translate(0, 0, 330);               /* then 330 ahead of the camera */
+vex_transform(src, NVERT);              /* -> vex_strip_x ... vex_strip_zh */
+vex_mesh_wire(&mesh, 0x77);
+```
+
+The source is six arrays of `n` bytes one after the other (16-bit values split into low and
+high bytes), so a table of `signed char`s needs its high bytes (0 or 0xFF) filled in once at
+start-up, as `demos/c/icosa.c` does. `vex_transform_to(src, n, dst)` writes six arrays you
+name instead (`unsigned char *const dst[6]`: x low, x high, y low, ...), for when the
+strip arrays are needed for something else. The matrix is `int vex_xf_m[9]`, 8.8 fixed
+point and row-major (256 = 1.0), so you can write your own (scale, shear, a roll) instead of
+calling `vex_rotate`.
+
 ## Drawing into sprites
 
 `vex_target_sprite(addr, size)` makes a 4bpp sprite image of 32x32 or 64x64 pixels
@@ -187,7 +212,7 @@ vex_sprite_set(1, image[shown], 64, x, y);  /* now show it */
   nibble is not written over the old contents. `vex_sprite_set` handles this.
 - **Do not leave `main` without `vex_shutdown`** if you called `vex_init`: the
   VSYNC interrupt handler lives in your program.
-- **Zero page.** The library uses only `$A9`-`$EC` and, in the wrappers, cc65's
+- **Zero page.** The library uses only `$A9`-`$EE` and, in the wrappers, cc65's
   scratch `ptr1` and `tmp1`. Your program's own zero page is untouched.
 - **Argument types matter.** `x` and `y` of shapes, wireframes and vertices are
   `int`; the filled triangle's vertices and a line's `y` are `unsigned char`. A line's
@@ -221,15 +246,16 @@ versions of the same scene (cycles per frame, 134,400 per VSYNC at 60 fps):
 |---|---|---|---|
 | `minimal` (4 draw calls) | 63,518 | 64,430 | +912 (+1.4%) |
 | `sprites` (11 draw calls, 2 sprite updates, path maths) | 77,673 | 82,328 | +4,655 (+6%) |
-| `icosa` (12 vertices rotated per frame, 5 strips) | 94,256 | 136,512 | +42,256 (+45%) |
+| `icosa` (12 vertices transformed by `vex_transform`, 5 strips, `VEX_ERASE_AUTO`) | 65,568 | 98,672 | +33,104 (+50%) |
 
-`minimal` and `sprites` keep 60 fps. `icosa` falls to about 46 fps (463 frames in
-600 VSYNCs) because its rotation arithmetic, 8 calls of `vex_smul7` per vertex plus
-the loop around them, costs about 3,500 cycles per vertex in C against under 800 in
-assembly (the demo's own, `icosa.s`). So: draw calls are cheap; per-vertex maths in C is
-where the time goes. For heavy scenes, transform in fewer, larger steps (build
-rotation matrices once, not per vertex), precompute what you can, and keep the work
-that is per vertex in assembly or in data. Measure with `make bench-minimal-c`,
+`minimal` and `sprites` keep 60 fps. `icosa` runs at about 56 fps (564 frames in 600
+VSYNCs; both versions erase with `VEX_ERASE_AUTO`). Before `vex_transform` it fell to 46 fps because its rotation arithmetic, 8 calls
+of `vex_smul7` per vertex plus the loop around them, cost about 3,500 cycles per vertex in
+C against under 800 in assembly. What is left is per-call cost: the 30 `vex_vertex3` calls
+that copy each strip's vertices into the engine, and the loops around them. So: draw calls
+are cheap; per-vertex maths in C is where the time goes, and `vex_transform` takes the
+biggest piece of it away. For heavy scenes, transform in bulk, precompute what you can,
+and keep the work that is per vertex in assembly or in data. Measure with `make bench-minimal-c`,
 `bench-sprites-c` and `bench-icosa-c`, which print the frames drawn and the work per
 frame in cycles (the same scan-line method as the assembly demos; see
 [Performance](performance.md#measuring-your-own-program)).

@@ -17,6 +17,7 @@
 ;   strip3d.inc       draw_strip3d_wire
 ;   mesh.inc          draw_mesh_wire
 ;   shape.inc         draw_shape (2D vector shapes: lists of vectors)
+;   transform.inc     transform (matrix * vertices), xf_rotate
 ;
 .include "vex_config.inc"
 .include "vex_zp.inc"
@@ -33,6 +34,7 @@
 .include "strip3d.inc"               ; (before project and mesh: they use its
 .include "project.inc"               ; draw_strip3d_wire::cut and ::edge3)
 .include "mesh.inc"
+.include "transform.inc"
 .include "shape.inc"
 
 .segment "RODATA"

@@ -30,7 +30,7 @@ cl65 -t cx16 -C cx16-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
      -o build/GAME.PRG game.s build/ottervex.lib
 ```
 
-The library keeps its zero-page variables (68 bytes) in the `EXTZP` segment, which
+The library keeps its zero-page variables (70 bytes) in the `EXTZP` segment, which
 `cx16-asm.cfg` maps to `$A9-$FF`; if you use your own linker configuration, give it an
 `EXTZP` segment in the zero page. `make` generates the lookup tables the library needs
 and builds them in; you do not handle them.

@@ -154,11 +154,22 @@ def main():
            f'TP_NVERT    = {len(verts)}',
            f'TP_NFACE    = {len(faces)}',
            f'TP_NEDGE    = {len(edges)}']
+    # The vertices as vex_transform wants them: six arrays one after the other
+    # (x low, x high, y low, y high, z low, z high), 16-bit signed.
+    out.append('tp_src:')
+    for k in range(3):
+        for kind in ('.lobytes', '.hibytes'):
+            vals = [v[k] for v in verts]
+            for i in range(0, len(vals), 16):
+                out.append(f'        {kind} ' + ', '.join(str(x) for x in vals[i:i + 16]))
+    # ... and, for the profiling harness (define TP_BYTES first), as three byte arrays.
+    out.append('.ifdef TP_BYTES')
     for name, k in (('tp_x', 0), ('tp_y', 1), ('tp_z', 2)):
         vals = [v[k] for v in verts]
         out.append(f'{name}:')
         for i in range(0, len(vals), 16):
             out.append('        .lobytes ' + ', '.join(str(x) for x in vals[i:i + 16]))
+    out.append('.endif')
     out.append('tp_faces:')
     for i in range(0, len(faces), 6):
         out.append('        .byte ' + ',  '.join(f'{a},{b},{c}' for a, b, c in faces[i:i + 6]))

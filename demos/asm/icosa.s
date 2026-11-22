@@ -40,13 +40,6 @@ NACC    = 3
 
 .segment "ZEROPAGE"
 k:          .res 1              ; loop index
-ca:         .res 1              ; cos and sin of yaw and pitch
-sa:         .res 1
-cb:         .res 1
-sb:         .res 1
-x1:         .res 1              ; vertex after the yaw rotation
-z1:         .res 1
-y2:         .res 1              ; ... and after the pitch rotation
 t1:         .res 1
 cp:         .res 1              ; cos(path phase)
 
@@ -57,8 +50,6 @@ camy:       .res NVERT
 camyh:      .res NVERT
 camz:       .res NVERT
 camzh:      .res NVERT
-dist:       .res 2              ; the centre's depth ahead of the camera,
-xoff:       .res 2              ; and its sideways offset
 
 .segment "CODE"
 
@@ -81,26 +72,13 @@ step:   ldx #NACC - 1
 .endproc
 
 .proc draw_scene
-        lda acc_hi+A_YAW        ; the rotation's sines and cosines
-        tax
-        lda vex_sintab,x
-        sta sa
-        txa
-        clc
-        adc #64
-        tax
-        lda vex_sintab,x
-        sta ca
+        lda #VEX_ERASE_AUTO     ; clear only what was drawn: the library tracks the rectangle
+        sta vex_erase_mode
+        lda acc_hi+A_YAW        ; the rotation: yaw, then pitch
+        sta vex_xf_yaw
         lda acc_hi+A_PITCH
-        tax
-        lda vex_sintab,x
-        sta sb
-        txa
-        clc
-        adc #64
-        tax
-        lda vex_sintab,x
-        sta cb
+        sta vex_xf_pitch
+        jsr vex_xf_rotate
 
         ; The path: dist = 262 + 168 cos p, xoff = 30 - 30 cos p, so the solid
         ; is centred when far and passes 60 to the side when closest.
@@ -121,10 +99,10 @@ step:   ldx #NACC - 1
         clc
         lda t1
         adc #<262
-        sta dist
+        sta vex_xf_t+4          ; the translation: (xoff, 0, dist)
         txa
         adc #>262
-        sta dist+1
+        sta vex_xf_t+5
         lda cp
         ldy #30
         jsr vex_smul7
@@ -132,90 +110,26 @@ step:   ldx #NACC - 1
         sec
         adc #30
         jsr vex_sext
-        sta xoff
-        stx xoff+1
+        sta vex_xf_t
+        stx vex_xf_t+1
+        stz vex_xf_t+2
+        stz vex_xf_t+3
 
-        ; Rotate each vertex and place it in camera space:
-        ;   yaw:   x1 = x cos a + z sin a,    z1 = z cos a - x sin a
-        ;   pitch: y2 = y cos b - z1 sin b,   z2 = y sin b + z1 cos b
-        ;   camera = (x1 + xoff, y2, z2 + dist)
-        stz k
-vertex: ldx k
-        lda vx,x
-        ldy ca
-        jsr vex_smul7
-        sta t1
-        ldx k
-        lda vz,x
-        ldy sa
-        jsr vex_smul7
-        clc
-        adc t1
-        sta x1
-        ldx k
-        lda vz,x
-        ldy ca
-        jsr vex_smul7
-        sta t1
-        ldx k
-        lda vx,x
-        ldy sa
-        jsr vex_smul7
-        eor #$FF                ; z1 = t1 - x sin a
-        sec
-        adc t1
-        sta z1
-        ldx k
-        lda vy,x
-        ldy cb
-        jsr vex_smul7
-        sta t1
-        lda z1
-        ldy sb
-        jsr vex_smul7
-        eor #$FF                ; y2 = t1 - z1 sin b
-        sec
-        adc t1
-        sta y2
-        ldx k
-        lda vy,x
-        ldy sb
-        jsr vex_smul7
-        sta t1
-        lda z1
-        ldy cb
-        jsr vex_smul7
-        clc                     ; z2 = t1 + z1 cos b
-        adc t1
-        jsr vex_sext
-        clc
-        adc dist
-        ldy k
-        sta camz,y
-        txa
-        adc dist+1
-        sta camzh,y
-        lda x1
-        jsr vex_sext
-        clc
-        adc xoff
-        ldy k
-        sta camx,y
-        txa
-        adc xoff+1
-        sta camxh,y
-        lda y2
-        jsr vex_sext
-        ldy k
-        sta camy,y
-        txa
-        sta camyh,y
-        inc k
-        lda k
-        cmp #NVERT
-        beq :+
-        jmp vertex
-:
+        ; Rotate and place every vertex in camera space (camx ... camzh), with the
+        ; VERA multiplier doing the multiply-accumulates.
+        lda #NVERT
+        sta vex_xf_n
+        lda #<ico_src
+        sta vex_xf_src
+        lda #>ico_src
+        sta vex_xf_src+1
+        ldx #11
+:       lda dst_table,x
+        sta vex_xf_dst,x
+        dex
+        bpl :-
+        jsr vex_transform
+
         ; Draw the five strips.
         lda #STRIPLEN
         sta vex_strip_n
@@ -261,9 +175,20 @@ rate_hi:    .hibytes $0123, $00B7, $0071
 ; The icosahedron, circumradius 80: vertex 0 = top, 1-5 = upper ring (angles
 ; 0, 72, 144...), 6-10 = lower ring (36, 108, 180...), 11 = bottom. x right, y
 ; down, z into the screen.
-vx:         .lobytes    0,   72,   22,  -58,  -58,   22,   58,  -22,  -72,  -22,   58,    0
-vy:         .lobytes  -80,  -36,  -36,  -36,  -36,  -36,   36,   36,   36,   36,   36,   80
-vz:         .lobytes    0,    0,   68,   42,  -42,  -68,   42,   68,    0,  -68,  -42,    0
+ico_src:                        ; the six arrays vex_transform wants: x, y, z, low then high
+.define ICO_X    0,   72,   22,  -58,  -58,   22,   58,  -22,  -72,  -22,   58,    0
+.define ICO_Y  -80,  -36,  -36,  -36,  -36,  -36,   36,   36,   36,   36,   36,   80
+.define ICO_Z    0,    0,   68,   42,  -42,  -68,   42,   68,    0,  -68,  -42,    0
+        .lobytes ICO_X
+        .hibytes ICO_X
+        .lobytes ICO_Y
+        .hibytes ICO_Y
+        .lobytes ICO_Z
+        .hibytes ICO_Z
+
+; Where the transformed vertices go (vex_xf_dst): the six camera-space arrays
+dst_table:
+        .word camx, camxh, camy, camyh, camz, camzh
 
 ; The five strips (column i: top, upper i, upper i+1, lower i, lower i+1, bottom)
 strips:

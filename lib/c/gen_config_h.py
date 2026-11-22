@@ -32,6 +32,8 @@ def main(out, config, tables, *overrides):
         ('VEX_SCREEN_H', c['SCREEN_H'], 'height of the screen window, pixels'),
         ('VEX_ERASE_REDRAW', c['ERASE_REDRAW'], 'erase a frame by redrawing it in colour 0'),
         ('VEX_ERASE_FILL', c['ERASE_FILL'], 'erase a frame by clearing the window'),
+        ('VEX_ERASE_RECT', c['ERASE_RECT'], 'erase a frame by clearing the rectangle drawn in'),
+        ('VEX_ERASE_AUTO', c['ERASE_AUTO'], 'erase a frame by clearing the rectangle the library saw drawn'),
         ('VEX_MAX_SHAPE_VERTS', c['MAXVERTS'], 'vertices in a shape'),
         ('VEX_MAX_STRIP', c['MAXSTRIP'], 'vertices in a triangle strip'),
         ('VEX_MAX_VERTS', c['VSLOTS'], 'entries in the vex_strip_* arrays (mesh vertices)'),

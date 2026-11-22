@@ -20,7 +20,7 @@ import random
 import common
 from common import COPY, COUNT, PAGES, SCAN, Machine, Result, triangle_pixels
 
-DST = 0x7000                       # read-back buffer (the helper's default, $5000, is in the program)
+DST = common.SCRATCH               # read-back buffer (32 pages: all of the banked-RAM scratch)
 SCRATCH_ADDR = 0x13600             # the library's multiplier scratch (4 bytes)
 
 

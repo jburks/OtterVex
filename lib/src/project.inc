@@ -2,8 +2,8 @@
 ; a possibly near-plane-crossing triangle, and cutting edges at the near plane.
 
 .segment "BSS"
-pv_i:       .res 1              ; project_verts: the vertex being done,
-pv_n:       .res 1              ; and the count
+pv_n:       .res 1              ; project_verts: the count,
+pv_behind:  .res 1              ; and nonzero if some vertex was behind the near plane
 px3:        .res 2              ; project: camera-space point in (16-bit signed;
 py3:        .res 2              ; x right, y down, z = depth ahead of the camera)
 pz3:        .res 2
@@ -86,49 +86,108 @@ times16:
 ; project_verts: for strip/mesh vertices 0..X-1 (camera space, in strip_x,
 ; strip_y, strip_z): vfront = $80 if in front of the near plane (z >= Z_NEAR),
 ; and if so its projected screen position in the vertex slot and its on-screen
-; flag. Requires mult_begin.
+; flag. Requires mult_begin. The same arithmetic as project (and bit-exact with it),
+; fused into one loop that reads the arrays and writes the slots directly:
+;   - proj[z] is looked up with the table's page address patched into the two
+;     loads (z's high byte selects the page), and written to the cache once;
+;   - the coordinate times 16 comes from two nibble tables, not shifts;
+;   - the accumulator is reset once, since only cache writes follow;
+;   - the on-screen test is inline.
+; About 270 cycles a vertex in front of the near plane, against about 500 for
+; copying each vertex through px3.. and calling project and onscreen.
+.assert proj_hi - proj_lo = PROJ_SIZE, error, "proj_hi must follow proj_lo"
 .proc project_verts
-        stx pv_n                ; (counting up: there may be over 128)
+        stx pv_n
+        stz pv_behind
+        bit FX_ACCUM_RESET
         ldx #0
 vert:   cpx pv_n
         bne :+
         rts
-:       stx pv_i
-        stz vfront,x
-        stz von,x
-        lda strip_z,x           ; z >= Z_NEAR? (signed)
-        cmp #<Z_NEAR
-        lda strip_zh,x
-        sbc #>Z_NEAR
-        bvc :+
-        eor #$80
-:       bmi next
-        lda #$80
-        sta vfront,x
-        lda strip_x,x
-        sta px3
-        lda strip_xh,x
-        sta px3+1
-        lda strip_y,x
-        sta py3
-        lda strip_yh,x
-        sta py3+1
+:       lda strip_zh,x          ; z >= Z_NEAR? (signed; Z_NEAR < 256)
+        bmi behind
+        bne front
         lda strip_z,x
-        sta pz3
-        lda strip_zh,x
-        sta pz3+1
-        jsr project
-        ldx pv_i
-        lda prx
+        cmp #<Z_NEAR
+        bcs front
+behind: stz vfront,x
+        stz von,x
+        inc pv_behind
+        inx
+        jmp vert
+front:  lda #$80
+        sta vfront,x
+        lda strip_zh,x          ; proj[z]: the table pages for z's high byte
+        clc
+        adc #>proj_lo
+        sta pl1 + 2
+        adc #>PROJ_SIZE         ; (proj_hi is PROJ_SIZE bytes on; carry is clear)
+        sta pl2 + 2
+        ldy strip_z,x
+pl1:    lda proj_lo,y
+        sta FX_CACHE_H
+pl2:    lda proj_hi,y
+        sta FX_CACHE_U
+
+        lda strip_x,x           ; x * 16: low byte and the nibble that moves up
+        tay
+        lda nib_lo,y
+        sta FX_CACHE_L
+        lda nib_hi,y
+        sta t
+        lda strip_xh,x
+        tay
+        lda nib_lo,y
+        ora t
+        sta FX_CACHE_M
+        stz VERA_DATA0          ; SCRATCH = x * 16 * proj[z]
+        lda #<(SCRATCH + 1)
+        sta VERA_ADDR_L
+        lda VERA_DATA1          ; bit 15 rounds
+        asl a
+        lda VERA_DATA1
+        adc tgt_cx
         sta vsxl,x
-        lda prx+1
+        lda VERA_DATA1
+        adc #0
         sta vsxh,x
-        lda pry
+
+        lda strip_y,x           ; y * 16 (proj[z] is still in the cache)
+        tay
+        lda nib_lo,y
+        sta FX_CACHE_L
+        lda nib_hi,y
+        sta t
+        lda strip_yh,x
+        tay
+        lda nib_lo,y
+        ora t
+        sta FX_CACHE_M
+        stz VERA_DATA0
+        lda #<(SCRATCH + 1)
+        sta VERA_ADDR_L
+        lda VERA_DATA1
+        asl a
+        lda VERA_DATA1
+        adc tgt_cy
         sta vsy,x
-        lda pry+1
+        lda VERA_DATA1
+        adc #0
         sta vsyh,x
-        jsr onscreen
-next:   ldx pv_i
+
+        bne off                 ; on screen? (A = y's high byte)
+        lda tgt_maxy
+        cmp vsy,x
+        bcc off
+        lda vsxh,x
+        bne off
+        lda tgt_maxx
+        cmp vsxl,x
+        bcc off
+        lda #1
+        bra set
+off:    lda #0
+set:    sta von,x
         inx
         jmp vert
 .endproc

@@ -22,6 +22,7 @@ def rows(name, values, per_line=16):
 def main(path):
     sq = [n * n // 4 for n in range(512)]          # quarter squares for 8x8 multiply
     sin = [round(127 * math.sin(2 * math.pi * a / 256)) for a in range(256)]
+    sin16 = [round(256 * math.sin(2 * math.pi * a / 256)) for a in range(256)]   # 8.8
     row = [y * 160 for y in range(240)]             # 4bpp bitmap: 160 bytes per line
 
     # Line slopes for the FX line helper, in 1/512 units, rounded so lines end on
@@ -45,6 +46,10 @@ def main(path):
         rows("sq1lo", [v & 0xFF for v in sq[256:]]),
         rows("sq1hi", [v >> 8 for v in sq[256:]]),
         rows("sintab", sin),
+        rows("sin16lo", [v & 0xFF for v in sin16]),
+        rows("sin16hi", [(v >> 8) & 0xFF for v in sin16]),
+        rows("nib_lo", [(v << 4) & 0xFF for v in range(256)]),     # b * 16, low byte
+        rows("nib_hi", [v >> 4 for v in range(256)]),              # b * 16, the nibble that moves up
         rows("rowlo", [v & 0xFF for v in row]),
         rows("rowhi", [v >> 8 for v in row]),
         rows("recip_lo", [v & 0xFF for v in recip]),

@@ -13,7 +13,7 @@ C, and the test suite.
 | `lib/` | **The library.** Everything you need to ship to a user of it. |
 | `include/` | **C interface**: `ottervex.h` (see `docs/c-guide.md`). |
 | `demos/` | Demo programs and their data (`minimal.s` is the smallest); `demos/c/` has C ports. Not needed by the library. |
-| `tests/` | Emulator-driven test suite (`make test`). |
+| `tests/` | Emulator-driven test suite (`make test`), and the cycle-exact profiler (`tests/profile_transform.py`, `tests/x16mcp.py`, `tests/profile/`). |
 | `Makefile` | Builds the demos and runs tests, benchmarks and recordings. |
 | `build/` | All generated files. `make clean` removes it. |
 
@@ -45,6 +45,7 @@ The modules in `lib/src/`:
 | `project.inc` | `vex_project` and the projection helpers. |
 | `strip3d.inc` | `vex_draw_strip3d_wire`: perspective strips. |
 | `mesh.inc` | `vex_draw_mesh_wire`: perspective indexed meshes. |
+| `transform.inc` | `vex_transform`: a 3x3 matrix and translation applied to a vertex list on the VERA multiply-accumulate (~376 cycles a vertex); `vex_xf_rotate`: yaw-then-pitch matrix. |
 | `video.inc` | Video setup and restore, the VSYNC interrupt, `vex_wait_vsync` (sleeps with `WAI`), `vex_flip`. |
 | `gen_tables.py` | Generates `build/tables.inc` (multiply, sine, row, slope, reciprocal and projection tables). |
 
@@ -94,6 +95,7 @@ front-facing, as in OpenGL; back-facing triangles are culled.
 | `vex_draw_triangle_wire` | same inputs; clipped. |
 | `vex_draw_strip`, `vex_draw_strip_wire` | `vex_strip_x/xh`, `vex_strip_y/yh`, `vex_strip_n` (≤ 48), `vex_strip_color`. |
 | `vex_draw_strip3d_wire` | the above plus `vex_strip_z/zh`, camera space; near plane at `VEX_Z_NEAR`. |
+| `vex_transform` | `vex_xf_m` (9 words, 8.8), `vex_xf_t` (3 words), `vex_xf_n`, `vex_xf_src` (six arrays: x/y/z low, high), `vex_xf_dst` (six array addresses; `vex_xf_dst_strip` for the strip arrays). |
 | `vex_draw_mesh_wire` | `vex_strip_x/y/z` (≤ 248 vertices), `vex_mesh_nv`, `vex_mesh_nf`, `vex_mesh_faces`, `vex_mesh_ne`, `vex_mesh_edges`, `vex_mesh_color`. |
 
 Line drawing is batched: routines that add several lines end with
@@ -149,10 +151,16 @@ export PATH=~/cc65/bin:$PATH
 make                    # all demos → build/*.PRG
 make run-minimal | run-sprites | run-minimal-c | run-sprites-c | run-icosa-c | run | run-strips | run-icosa | run-teapot
 make bench | bench-strips | bench-ring | bench-icosa | bench-teapot
+make profile-xform | profile-mesh | profile-erase   # cycle-exact profiles over the emulator's MCP server
 make gif | gif-sprites | gif-strips | gif-icosa | gif-teapot
 make test               # all suites; make test TESTS=clip for a filter
 make clean
 ```
+
+The emulator is found through one setting, `X16EMU_DIR`: the emulator's repository folder
+(`build/x16emu`, `build/rom.bin`, `testbench/`), default `../x16-emu-stable`. Give it on the make
+command line (`make test X16EMU_DIR=~/dev/other-emu`) or in the environment; the Python tests and
+profilers read the same variable (`tests/emulator.py`).
 
 Options (`--asm-define`): `AUTOEXIT=n` quits after n VSYNCs and prints a report;
 `SPIN_WAIT` waits for VSYNC in a counting loop (for `IDLE`) instead of sleeping with `WAI`; `GIFREC` drives the emulator's GIF recorder; `REDRAW` selects erase-by-redraw; `NO_RIBBON` (strips demo) draws the ring only.

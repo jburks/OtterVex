@@ -35,7 +35,19 @@ unsigned char vex_wait_vsync(void);     /* sleep until VSYNC, show the frame dra
                                            returns the VSYNCs since the last call */
 void vex_flip(void);                    /* show the frame drawn, without waiting */
 void __fastcall__ vex_set_erase_mode(unsigned char mode);  /* VEX_ERASE_FILL (the
-                                           default) or VEX_ERASE_REDRAW; any time */
+                                           default), VEX_ERASE_REDRAW, VEX_ERASE_RECT or
+                                           VEX_ERASE_AUTO (clears only what the library saw
+                                           drawn); any time, from the next vex_begin_frame */
+
+/* With VEX_ERASE_RECT, vex_begin_frame clears only the rectangle that this buffer's
+ * last frame said it drew in, instead of the whole window (about 32,000 cycles). Say what
+ * the current frame draws in, any time before vex_end_frame: x0, y0 to x1, y1 inclusive,
+ * in window pixels (x1 and y1 beyond the window are clamped; an empty rectangle clears
+ * nothing). Everything drawn must lie inside it. Horizontally the clear runs from the
+ * start of the 8-pixel group holding x0 to the end of the one holding x1. A frame that
+ * does not say draws in the whole window (and clears all of it next time). */
+void __fastcall__ vex_set_dirty_rect(unsigned char x0, unsigned char y0,
+                                     unsigned char x1, unsigned char y1);
 
 /* --- Lines -------------------------------------------------------------------- */
 
@@ -126,6 +138,32 @@ struct vex_mesh {
     const unsigned char *edges;
 };
 void __fastcall__ vex_mesh_wire(const struct vex_mesh *mesh, unsigned char color);
+
+/* --- Transforming vertices ------------------------------------------------------ */
+
+/* Rotate, scale and move a whole list of vertices with the VERA multiplier (about 380
+ * cycles per vertex, against about 1,150 for the same rotation done in C or with
+ * vex_smul7): out = (M v) >> 8 + t for every vertex v = (x, y, z), rounded down. M is a
+ * 3x3 matrix in 8.8 fixed point (256 is 1.0), row-major in vex_xf_m: x' = m[0] x +
+ * m[1] y + m[2] z, y' = m[3..5], z' = m[6..8]. The results must fit 16 bits. */
+extern int vex_xf_m[9];
+
+/* Set the matrix to yaw (about the vertical axis) then pitch (256 = a full turn):
+ *   x1 = x cos a + z sin a, z1 = z cos a - x sin a,
+ *   y2 = y cos b - z1 sin b, z2 = y sin b + z1 cos b. */
+void __fastcall__ vex_rotate(unsigned char yaw, unsigned char pitch);
+
+/* The translation added to every transformed vertex. */
+void __fastcall__ vex_translate(int x, int y, int z);
+
+/* Transform n vertices (1 to VEX_MAX_VERTS). The source is six arrays of n bytes one
+ * after the other: x low, x high, y low, y high, z low, z high (16-bit signed). vex_transform
+ * writes vex_strip_x ... vex_strip_zh, ready for vex_strip3d_wire or vex_mesh_wire;
+ * vex_transform_to writes six arrays of n bytes whose addresses are in dst, in the same order. */
+void __fastcall__ vex_transform(const unsigned char *src, unsigned char n);
+
+void __fastcall__ vex_transform_to(const unsigned char *src, unsigned char n,
+                                   unsigned char *const dst[6]);
 
 /* --- Drawing into sprites ------------------------------------------------------- */
 

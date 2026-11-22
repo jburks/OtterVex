@@ -4,7 +4,8 @@
 ; low-poly wireframe: each of its 28 patches tessellated into an N x N grid, as
 ; one mesh of vertices, faces and edges (build/teapot.inc). Each frame the
 ; vertices are turned about the vertical axis (yaw) and tipped by a slowly
-; nodding pitch, placed CAMZ in front of the camera, and drawn with
+; nodding pitch, placed CAMZ in front of the camera (vex_transform: one matrix, applied
+; by the VERA multiplier), and drawn with
 ; draw_mesh_wire: each vertex projected once, each face's facing decided once
 ; (back-face culling), and each edge drawn once, clipped at the near plane and
 ; the screen.
@@ -35,17 +36,6 @@ A_YAW   = 0                     ; phase accumulators
 A_NOD   = 1
 NACC    = 2
 
-.segment "ZEROPAGE"
-k:          .res 1              ; loop index
-ca:         .res 1              ; cos and sin of yaw and pitch
-sa:         .res 1
-cb:         .res 1
-sb:         .res 1
-x1:         .res 1              ; vertex after the yaw rotation
-z1:         .res 1
-y2:         .res 1              ; ... and after the pitch rotation
-t1:         .res 1
-
 .segment "CODE"
 
 ; Advance the phase accumulators by "elapsed" VSYNCs.
@@ -66,111 +56,47 @@ step:   ldx #NACC - 1
         rts
 .endproc
 
+.segment "ZEROPAGE"
+bx0:        .res 1              ; the rectangle the frame drew in
+by0:        .res 1
+bx1:        .res 1
+by1:        .res 1
+.segment "CODE"
+
 .proc draw_scene
-        lda acc_hi+A_YAW        ; yaw: sine and cosine
-        tax
-        lda vex_sintab,x
-        sta sa
-        txa
-        clc
-        adc #64
-        tax
-        lda vex_sintab,x
-        sta ca
-        ldx acc_hi+A_NOD        ; pitch = PITCH0 + NOD * sin(nod phase)
+        lda #VEX_ERASE_RECT     ; clear only the rectangle drawn in, not the whole window
+        sta vex_erase_mode
+        ; The matrix: yaw about the vertical axis, then a pitch of PITCH0 + NOD * sin(nod phase)
+        lda acc_hi+A_YAW
+        sta vex_xf_yaw
+        ldx acc_hi+A_NOD
         lda vex_sintab,x
         ldy #NOD
         jsr vex_smul7
         clc
         adc #PITCH0
-        tax
-        lda vex_sintab,x
-        sta sb
-        txa
-        clc
-        adc #64
-        tax
-        lda vex_sintab,x
-        sta cb
+        sta vex_xf_pitch
+        jsr vex_xf_rotate
 
-        ; Rotate each vertex and place it in camera space:
-        ;   yaw:   x1 = x cos a + z sin a,    z1 = z cos a - x sin a
-        ;   pitch: y2 = y cos b - z1 sin b,   z2 = y sin b + z1 cos b
-        ;   camera = (x1, y2, z2 + CAMZ), into the engine's vertex inputs
-        stz k
-vertex: ldx k
-        lda tp_x,x
-        ldy ca
-        jsr vex_smul7
-        sta t1
-        ldx k
-        lda tp_z,x
-        ldy sa
-        jsr vex_smul7
-        clc
-        adc t1
-        sta x1
-        ldx k
-        lda tp_z,x
-        ldy ca
-        jsr vex_smul7
-        sta t1
-        ldx k
-        lda tp_x,x
-        ldy sa
-        jsr vex_smul7
-        eor #$FF                ; z1 = t1 - x sin a
-        sec
-        adc t1
-        sta z1
-        ldx k
-        lda tp_y,x
-        ldy cb
-        jsr vex_smul7
-        sta t1
-        lda z1
-        ldy sb
-        jsr vex_smul7
-        eor #$FF                ; y2 = t1 - z1 sin b
-        sec
-        adc t1
-        sta y2
-        ldx k
-        lda tp_y,x
-        ldy sb
-        jsr vex_smul7
-        sta t1
-        lda z1
-        ldy cb
-        jsr vex_smul7
-        clc                     ; z2 = t1 + z1 cos b
-        adc t1
-        jsr vex_sext
-        clc
-        adc #<CAMZ
-        ldy k
-        sta vex_strip_z,y
-        txa
-        adc #>CAMZ
-        sta vex_strip_zh,y
-        lda x1
-        jsr vex_sext
-        ldy k
-        sta vex_strip_x,y
-        txa
-        sta vex_strip_xh,y
-        lda y2
-        jsr vex_sext
-        ldy k
-        sta vex_strip_y,y
-        txa
-        sta vex_strip_yh,y
-        inc k
-        lda k
-        cmp #<TP_NVERT          ; (TP_NVERT <= 256: 256 wraps to 0)
-        beq :+
-        jmp vertex
-:
+        ; Rotate every vertex and place it CAMZ in front of the camera, into the engine's
+        ; vertex inputs (vex_strip_x ...): the VERA multiplier does the multiply-accumulates.
+        stz vex_xf_t
+        stz vex_xf_t+1
+        stz vex_xf_t+2
+        stz vex_xf_t+3
+        lda #<CAMZ
+        sta vex_xf_t+4
+        lda #>CAMZ
+        sta vex_xf_t+5
+        lda #TP_NVERT
+        sta vex_xf_n
+        lda #<tp_src
+        sta vex_xf_src
+        lda #>tp_src
+        sta vex_xf_src+1
+        jsr vex_xf_dst_strip
+        jsr vex_transform
+
         ; Draw the mesh.
         lda #TP_NVERT
         sta vex_mesh_nv
@@ -190,7 +116,44 @@ vertex: ldx k
         sta vex_mesh_edges+1
         lda #$77
         sta vex_mesh_color
-        jmp vex_draw_mesh_wire
+        jsr vex_draw_mesh_wire
+
+        ; The rectangle this frame drew in, for the erase next time round the buffers: every
+        ; line runs between projected vertices, which are on screen here (the teapot stays
+        ; well inside the window), so the bounds of the vertices' screen positions are the
+        ; bounds of the picture. (A program whose drawing can leave the window, or whose
+        ; vertices can be behind the camera, has to clamp, or just say the whole window.)
+        lda #$FF
+        sta bx0
+        sta by0
+        stz bx1
+        stz by1
+        ldx #TP_NVERT - 1
+bounds: lda vex_vsxl,x
+        cmp bx0
+        bcs :+
+        sta bx0
+:       cmp bx1
+        bcc :+
+        sta bx1
+:       lda vex_vsy,x
+        cmp by0
+        bcs :+
+        sta by0
+:       cmp by1
+        bcc :+
+        sta by1
+:       dex
+        bpl bounds
+        lda bx0
+        sta vex_dirty_x0
+        lda by0
+        sta vex_dirty_y0
+        lda bx1
+        sta vex_dirty_x1
+        lda by1
+        sta vex_dirty_y1
+        rts
 .endproc
 
 .segment "DATA"

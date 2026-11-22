@@ -9,14 +9,45 @@ has not been tested.
 
 | Demo | Content | Work per frame | Rate |
 |---|---|---|---|
-| `main.s` | 7-ring tunnel, 6 flying shapes, crystals, ship, 4 triangles | ~221,000 | 30 fps |
+| `main.s` | 7-ring tunnel, 6 flying shapes, crystals, ship, 4 triangles | ~213,000 | 30 fps |
 | `strips.s` | filled twisting ribbon + wireframe ring | ~243,000 | 30 fps |
 | `strips.s` (ring only) | wireframe ring | ~106,000 | 60 fps |
-| `icosa.s` | perspective icosahedron crossing the near plane | ~91,000 | ~57 fps |
-| `teapot.s` | 129 vertices, 218 faces, 347 edges | ~432,000 | 15 fps |
+| `icosa.s` | perspective icosahedron crossing the near plane | ~66,000 (with `ERASE_AUTO`; ~80,000 with the full clear) | ~60 fps |
+| `teapot.s` | 129 vertices, 218 faces, 347 edges | ~260,000 (with `ERASE_RECT`; ~284,000 with the full clear) | ~29 fps (30 fps needs about 260,000 every frame) |
 
-Use these as rough scale for your own scenes. Individual primitives have not been
-timed separately.
+Use these as rough scale for your own scenes. (Before `vex_transform` and the faster
+vertex projection the icosahedron took ~94,500 and the teapot ~446,000 cycles, 15 fps:
+the teapot's vertex rotation alone was ~145,000 of that.)
+
+## Where a 3D frame goes
+
+`make profile-mesh` times the phases of `vex_draw_mesh_wire` on the teapot (129 vertices,
+218 faces, 347 edges), cycle-exact over the emulator's MCP interface:
+
+| Phase | Cycles | Share of the mesh |
+|---|---|---|
+| Project every vertex | ~34,000 (~260 a vertex; was ~65,000) | 15% |
+| Decide every face's facing | ~44,000 (~200 a face; was ~56,000) | 23% |
+| Edge loop: select, cut at the near plane, clip, make line records | ~82,000 (~240 an edge; was ~102,000) | 43% |
+| Plot the lines (`vex_lines_flush`) | ~29,000 | 13% |
+| **Total** | **~190,000** (was ~253,000) | |
+
+A teapot frame is that plus the transform (~50,000), the erase (~30,000) and the frame loop.
+
+## Transforming vertices
+
+Measured by `make profile-xform` (exact cycle counts over the emulator's MCP interface)
+on the teapot's vertices, yaw then pitch, against the way the demos used to do it (eight
+`vex_smul7` per vertex, results truncated to 8 bits at every step):
+
+| Vertices | Software, per vertex | `vex_transform` per vertex | + `vex_xf_rotate` | Speed-up |
+|---|---|---|---|---|
+| 12 | ~1,130 | ~376 (+ ~600 setup per call) | ~800 | 2.2x |
+| 129 | ~1,130 | ~376 | ~800 | 2.9x |
+
+The software version's error against exact rotation is up to 2.9 pixels (mean 0.65); the
+multiplier version's is under 1.3 (mean 0.5: it rounds down). `vex_transform` is
+bit-exact against its model in `tests/test_transform.py`.
 
 ## Guidelines
 
@@ -26,22 +57,30 @@ timed separately.
   loose lines, then `vex_lines_flush` once.
 - **Keep the list within 255 lines and 32 filled triangles per frame.** Past that
   the library still draws, but falls back to a full clear of that buffer.
-- **Pick the erase mode for the scene.** `ERASE_FILL` costs about 30,000 cycles
-  regardless; `ERASE_REDRAW` costs about what you drew. Sparse scene: redraw.
-  Busy scene: fill. You can switch at run time.
+- **Pick the erase mode for the scene.** `ERASE_FILL` costs about 32,500 cycles
+  regardless; `ERASE_REDRAW` costs about what you drew; `ERASE_RECT` costs by the area
+  of the rectangle you declare (8,200 cycles for 113 x 68 pixels); `ERASE_AUTO` the same
+  plus ~36 cycles a line for tracking. Scene covering part of the window: auto (or rectangle,
+  if you know the bounds more cheaply). Sparse scene of many small things: redraw. Busy scene: fill. You can
+  switch at run time. (`make profile-erase` times them.)
 - **Make shapes' bounding radius tight.** Shapes entirely off screen cost almost
   nothing; shapes entirely on screen skip per-vertex clipping tests.
 - **Fill only on-screen triangles.** Filled triangles are not clipped; clip them
   yourself or use wireframe.
-- **3D is the expensive part.** The teapot's cost is dominated by transforming
-  vertices in software (six multiplies per vertex in the demo); the library
-  projects, culls and clips but does not rotate. Fewer, larger faces are cheaper,
-  and objects should be convex or near-convex because only back-face culling is
-  done.
+- **3D is the expensive part.** Transform whole vertex lists with `vex_transform`
+  (about 376 cycles a vertex, against ~1,150 for software rotation), not vertex by
+  vertex in your own code. Fewer, larger faces are cheaper, and objects should be
+  convex or near-convex because only back-face culling is done.
 - **Frame skipping is free to use.** `elapsed` tells `animate` how many VSYNCs a
   frame took, so a slow scene runs at lower rate rather than slow motion.
 
 ## Measuring your own program
+
+For a single routine, `tests/x16mcp.py` drives the emulator's MCP server (`-mcp -nowindow
+-zeroram`): load a program, set the pc to an entry point, run between two breakpoints and
+subtract the exact `cycles` counts. `tests/profile_transform.py` is an example (`make
+profile-xform`). Don't use `-warp` when you care about individual frames: it renders only
+one in 64.
 
 Build with `--asm-define AUTOEXIT=600` and run with `x16emu -echo`. After 600
 VSYNCs (10 seconds) it prints

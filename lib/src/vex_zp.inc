@@ -22,13 +22,11 @@ ly1:        .res 1
 lcolor:     .res 1              ; color index in both nibbles, e.g. $77
 
 dxl:        .res 1              ; line_core: x1 - x0
-dxh:        .res 1
 ady:        .res 1              ; |y1 - y0|
 ystep:      .res 1              ; ADDR_H increment for one row step (+/-160)
 xhalf:      .res 1              ; x0 / 2
 nib:        .res 1              ; ADDR1_H bank and nibble bits
 minor:      .res 1
-majh:       .res 1              ; major high byte (major low byte is kept in X)
 t:          .res 1
 ln:         .res 1              ; records in the current buffer's line list
 fl:         .res 1              ; first record not yet plotted
@@ -62,3 +60,7 @@ byt:        .res 2
 byb:        .res 2
 inside:     .res 1              ; $80 if the shape is entirely on screen
 yh:         .res 1
+trk_x0:     .res 1              ; ERASE_AUTO: the rectangle drawn so far this frame (empty:
+trk_x1:     .res 1              ; x0 > x1), widened by line_core and draw_triangle
+trk_y0:     .res 1
+trk_y1:     .res 1

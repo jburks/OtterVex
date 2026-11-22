@@ -186,10 +186,10 @@ edge:   lda von,y               ; from vertex Y to vertex X
 ; svc (in the vertex arrays): bit 7 set when it is negative, which is a
 ; counter-clockwise (front-facing) triangle on screen. Requires mult_begin.
 ;   area = (xb - xa)(yc - ya) + (xc - xa)(ya - yb)
-.proc strip_area
+; STRIP_AREA_CORE: the area, with Y = vertex sva and X = vertex svb already loaded (the mesh loop
+; has them in registers); leaves the top byte in A. Needs svb and svc in memory.
+.macro STRIP_AREA_CORE
         bit FX_ACCUM_RESET
-        ldy sva
-        ldx svb
         sec                     ; [xb - xa, yc - ya]
         lda vsxl,x
         sbc vsxl,y
@@ -225,5 +225,11 @@ edge:   lda von,y               ; from vertex Y to vertex X
         lda #<SCRATCH + 3
         sta VERA_ADDR_L
         lda VERA_DATA1          ; its top byte
+.endmacro
+
+.proc strip_area
+        ldy sva
+        ldx svb
+        STRIP_AREA_CORE
         rts
 .endproc

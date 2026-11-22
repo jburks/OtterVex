@@ -58,6 +58,8 @@ flushed:
         sta scr_ln
         lda #2
         sta curbuf
+        tax
+        jsr set_line_core
 insprite:
         stz ln
         stz fl
@@ -140,6 +142,7 @@ set:    ldx #0
         beq :+
         inx
 :       stx curbuf
+        jsr set_line_core
         lda #SCREEN_W - 1
         sta tgt_maxx
         sta edge_lo+2

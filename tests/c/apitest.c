@@ -28,10 +28,34 @@ static void strip_3d_pts(const int *p, unsigned char n)
     }
 }
 
+/* The cube's vertices about its centre, as vex_transform wants them (six arrays) */
+static unsigned char src[6 * CUBE_NV];
+static unsigned char dx[CUBE_NV], dxh[CUBE_NV], dy[CUBE_NV], dyh[CUBE_NV], dz[CUBE_NV], dzh[CUBE_NV];
+static unsigned char *const dst[6] = { dx, dxh, dy, dyh, dz, dzh };
+int matrix[9];                                  /* vex_xf_m after vex_rotate */
+
+static void cube_source(void)
+{
+    unsigned char k;
+    int x, y, z;
+    for (k = 0; k < CUBE_NV; ++k) {
+        x = cube_v[3 * k];
+        y = cube_v[3 * k + 1];
+        z = cube_v[3 * k + 2] - 420;
+        src[k] = x;
+        src[CUBE_NV + k] = x >> 8;
+        src[2 * CUBE_NV + k] = y;
+        src[3 * CUBE_NV + k] = y >> 8;
+        src[4 * CUBE_NV + k] = z;
+        src[5 * CUBE_NV + k] = z >> 8;
+    }
+}
+
 static const struct vex_mesh cube = { CUBE_NV, CUBE_NF, CUBE_NE, cube_faces, cube_edges };
 
 static void draw(void)
 {
+    unsigned char k;
     switch (scenario) {
     case 0:                                     /* lines */
         vex_line(0, 0, 179, 239, 0xDD);
@@ -98,6 +122,44 @@ static void draw(void)
     case 11:                                    /* back to fill erase mode */
         vex_set_erase_mode(VEX_ERASE_FILL);
         vex_line(0, 100, 179, 100, 0xDD);
+        break;
+    case 13:                                    /* transform into the strip arrays, then a mesh */
+        cube_source();
+        vex_rotate(20, 9);
+        vex_translate(10, -5, 420);
+        vex_transform(src, CUBE_NV);
+        vex_mesh_wire(&cube, 0xDD);
+        break;
+    case 14:                                    /* transform into other arrays, copied to the mesh */
+        cube_source();
+        vex_rotate(200, 100);
+        for (k = 0; k < 9; ++k) {
+            matrix[k] = vex_xf_m[k];
+        }
+        vex_translate(-20, 8, 400);
+        vex_transform_to(src, CUBE_NV, dst);
+        for (k = 0; k < CUBE_NV; ++k) {
+            vex_vertex3(k, dx[k] | dxh[k] << 8, dy[k] | dyh[k] << 8, dz[k] | dzh[k] << 8);
+        }
+        vex_mesh_wire(&cube, 0xBB);
+        break;
+    case 15:                                    /* rectangle erase: this frame's rectangle */
+        vex_set_erase_mode(VEX_ERASE_RECT);
+        vex_set_dirty_rect(20, 30, 100, 90);
+        vex_line(20, 30, 100, 90, 0xDD);
+        break;
+    case 16:                                    /* ... another, in the other buffer */
+        vex_set_dirty_rect(5, 100, 60, 200);
+        vex_line(5, 100, 60, 200, 0xAA);
+        vex_line(5, 200, 60, 100, 0x99);
+        break;
+    case 17:                                    /* ... the first buffer erases frame 15's rectangle */
+        vex_set_dirty_rect(70, 10, 150, 20);
+        vex_line(70, 10, 150, 20, 0xCC);
+        break;
+    case 18:                                    /* ... and back to filling */
+        vex_set_erase_mode(VEX_ERASE_FILL);
+        vex_line(0, 239, 100, 0, 0x88);
         break;
     case 12:                                    /* arithmetic: results[] */
         results[0] = vex_smul7(127, 127);

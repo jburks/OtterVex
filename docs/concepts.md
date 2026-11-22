@@ -51,16 +51,45 @@ call `vex_lines_flush` afterwards.
 
 ## Erasing
 
-`vex_begin_frame` erases the draw buffer one of two ways, selected by the byte
+`vex_begin_frame` erases the draw buffer one of four ways, selected by the byte
 `vex_erase_mode`, which you may change at any time:
 
 | Mode | How | Cost |
 |---|---|---|
-| `ERASE_FILL` (default) | Clear the visible window with 32-bit cache writes. | About 30,000 cycles per frame, whatever was drawn. |
+| `ERASE_FILL` (default) | Clear the visible window with 32-bit cache writes. | About 32,500 cycles per frame, whatever was drawn. |
 | `ERASE_REDRAW` | Replay the lines and triangles drawn into this buffer two frames ago, in color 0. | Proportional to what was drawn. |
+| `ERASE_RECT` | Clear only the **rectangle you said you drew in** on that frame. | Proportional to the rectangle's area: about 8,200 cycles for 113 x 68 pixels, 2,600 for 32 x 32; a whole-window rectangle costs about 3,000 *more* than `ERASE_FILL`. |
+| `ERASE_AUTO` | Clear only the **rectangle the library saw drawn** on that frame: it tracks the bounds of every line and filled triangle drawn to the screen. | The clear as for `ERASE_RECT`, plus about 36 cycles a line while drawing (8,000 for the teapot's 223 lines). |
 
-`ERASE_FILL` is best for busy scenes; `ERASE_REDRAW` for sparse ones. Both read
-the same lists, so switching never leaves debris.
+`ERASE_FILL` is best for busy scenes; `ERASE_REDRAW` for sparse ones with many short
+lines; `ERASE_AUTO` for scenes that cover a fraction of the window (a model, a group of
+objects), and `ERASE_RECT` when the program knows its bounds more cheaply than the
+library can track them. `ERASE_FILL` and `ERASE_REDRAW` read the same lists, so switching
+between modes never leaves debris, and the rectangle modes are safe to switch to and from too.
+
+**`ERASE_RECT`.** During a frame, set `vex_dirty_x0`, `vex_dirty_y0`, `vex_dirty_x1`,
+`vex_dirty_y1` (bytes, inclusive, in window pixels) to a rectangle that contains
+everything the frame drew, any time before `vex_end_frame`. The library remembers it for
+that buffer and clears it when it next begins a frame in that buffer (two frames later).
+`vex_begin_frame` resets the rectangle to the whole window, so a frame that says nothing
+is cleared completely. Values past the window are clamped, and a rectangle with `x0 > x1`
+or `y0 > y1` clears nothing. Horizontally the clear starts at the 8-pixel group holding
+`x0` and ends with the group holding `x1` (each cache write clears eight pixels). Pixels
+outside the rectangle are not touched, so you may draw there yourself and the library
+will not erase them. The rectangle must cover every pixel the frame drew, including
+the parts of lines that run between points outside it; for a model drawn from projected
+vertices, the bounds of the vertices' positions clamped to the window are enough (see
+`demos/asm/teapot.s`).
+
+**`ERASE_AUTO`.** The library widens the frame's rectangle to every line (`line_core`,
+so shapes, strips, meshes, clipped and wireframe lines too) and filled triangle it draws
+into the screen, and `vex_end_frame` keeps that. Drawing into a sprite is not tracked
+(sprites are cleared with `vex_clear_target`). `vex_dirty_x0..y1` start empty in this
+mode, and anything you set there is added to the tracked rectangle: use it to have
+pixels you wrote yourself erased too. Tracking starts at `vex_begin_frame`: a frame
+that switches to `ERASE_AUTO` after beginning is cleared completely next time, and the
+first frame in the mode clears whatever the earlier mode left (see `demos/asm/icosa.s`,
+which sets the mode each frame).
 
 Each buffer's lists hold at most **255 line records** and **32 filled-triangle
 records**. If a frame exceeds either, the excess still draws, but that buffer is
@@ -133,7 +162,9 @@ contains it faces front.
 
 The library does not own a camera or a matrix stack. You transform your object
 into **camera space** (x right, y down, z = depth ahead of the camera, 16-bit
-signed) and the library does the rest:
+signed), with `vex_transform` (a matrix and a translation applied to a whole
+vertex list on VERA's multiply-accumulate multiplier; see the [Reference](reference.md#transforming-vertices))
+or your own code, and the library does the rest:
 
 - **Projection:** `screen = centre + coordinate * FOCAL / z`, with `FOCAL = 200`
   and the centre at the middle of the window. It uses a reciprocal table and one
@@ -163,7 +194,7 @@ Y and X (see the [Reference](reference.md#low-level-line-routines)).
 
 ## Zero page and name clashes
 
-The library uses 68 bytes of zero page (segment `EXTZP`, mapped to `$A9-$EC` by
+The library uses 70 bytes of zero page (segment `EXTZP`, `$A9-$EE`, in the `$A9-$FF` area by
 `cx16-asm.cfg`), so the low zero page is yours. Name clashes cannot happen: the
 library is a linked object that exports only names starting with `vex_` (and `VEX_`
 for the constants in `ottervex.inc`), and its own variables and labels (`t`, `cur`,

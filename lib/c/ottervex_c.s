@@ -16,11 +16,12 @@
 .import incsp1, incsp2, incsp6, addysp
 
 .export _vex_init, _vex_shutdown, _vex_wait_vsync, _vex_flip
-.export _vex_begin_frame, _vex_end_frame, _vex_set_erase_mode
+.export _vex_begin_frame, _vex_end_frame, _vex_set_erase_mode, _vex_set_dirty_rect
 .export _vex_target_screen, _vex_target_sprite, _vex_clear_target
 .export _vex_line, _vex_triangle, _vex_triangle_wire, _vex_shape
 .export _vex_strip, _vex_strip_wire, _vex_strip3d_wire, _vex_mesh_wire
 .export _vex_vertex2, _vex_vertex3, _vex_smul7
+.export _vex_rotate, _vex_translate, _vex_transform, _vex_transform_to, _vex_xf_m
 .export _vex_sprite_set, _vex_sprite_hide
 .export _vex_strip_x, _vex_strip_xh, _vex_strip_y, _vex_strip_yh
 .export _vex_strip_z, _vex_strip_zh, _vex_sintab, _vex_frames
@@ -138,6 +139,22 @@ _vex_line:
 ; void vex_set_erase_mode(unsigned char mode): VEX_ERASE_FILL or VEX_ERASE_REDRAW.
 _vex_set_erase_mode:
         sta vex_erase_mode
+        rts
+
+; void vex_set_dirty_rect(unsigned char x0, y0, x1, y1): the rectangle (inclusive) this frame
+; draws in, for VEX_ERASE_RECT.
+_vex_set_dirty_rect:
+        sta vex_dirty_y1
+        ldy #0
+        lda (sp),y
+        sta vex_dirty_x1
+        iny
+        lda (sp),y
+        sta vex_dirty_y0
+        iny
+        lda (sp),y
+        sta vex_dirty_x0
+        POP 3
         rts
 
 ; void vex_target_screen(void): draw into the screen (the default).
@@ -311,6 +328,65 @@ _vex_mesh_wire:
         POP 2
         jmp vex_draw_mesh_wire
 
+; --- transforming vertices ---------------------------------------------------------
+
+; void vex_rotate(unsigned char yaw, unsigned char pitch): vex_xf_m = yaw about the
+; vertical axis, then pitch (256 = a full turn).
+_vex_rotate:
+        sta vex_xf_pitch
+        ldy #0
+        lda (sp),y
+        sta vex_xf_yaw
+        POP 1
+        jmp vex_xf_rotate
+
+; void vex_translate(int x, int y, int z): the translation added to transformed vertices.
+_vex_translate:
+        sta vex_xf_t+4          ; z
+        stx vex_xf_t+5
+        ldy #0
+        lda (sp),y              ; y
+        sta vex_xf_t+2
+        iny
+        lda (sp),y
+        sta vex_xf_t+3
+        iny
+        lda (sp),y              ; x
+        sta vex_xf_t
+        iny
+        lda (sp),y
+        sta vex_xf_t+1
+        POP 4
+        rts
+
+; void vex_transform(const unsigned char *src, unsigned char n): n vertices from src
+; (six arrays of n bytes: x low, x high, y low, ...) through the matrix and translation,
+; into vex_strip_x ... vex_strip_zh.
+_vex_transform:
+        sta vex_xf_n
+        GETW 0, vex_xf_src
+        POP 2
+        jsr vex_xf_dst_strip
+        jmp vex_transform
+
+; void vex_transform_to(const unsigned char *src, unsigned char n,
+;                       unsigned char *const dst[6]): as vex_transform, into six arrays
+; whose addresses are in dst (x low, x high, y low, y high, z low, z high).
+_vex_transform_to:
+        sta ptr1
+        stx ptr1+1
+        ldy #11
+:       lda (ptr1),y
+        sta vex_xf_dst,y
+        dey
+        bpl :-
+        ldy #0
+        lda (sp),y
+        sta vex_xf_n
+        GETW 1, vex_xf_src
+        POP 3
+        jmp vex_transform
+
 ; --- arithmetic and data ----------------------------------------------------------
 
 ; signed char vex_smul7(signed char a, signed char b): (a * b) >> 7, so that a
@@ -333,6 +409,7 @@ _vex_smul7:
 ; The strip, 3D strip and mesh vertex arrays (one entry per vertex, at most
 ; VEX_MAX_VERTS), and the sine table (127 * sin(2 pi a / 256), a = 0..255).
 _vex_strip_x = vex_strip_x
+_vex_xf_m = vex_xf_m
 _vex_strip_xh = vex_strip_xh
 _vex_strip_y = vex_strip_y
 _vex_strip_yh = vex_strip_yh

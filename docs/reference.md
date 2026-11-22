@@ -13,6 +13,7 @@ Colors are a palette index in both nibbles (`$77` = color 7).
 - [Lists of vectors (shapes)](#lists-of-vectors-shapes)
 - [Triangles](#triangles)
 - [Triangle strips](#triangle-strips)
+- [Transforming vertices](#transforming-vertices)
 - [3D wireframes](#3d-wireframes)
 - [Low-level line routines](#low-level-line-routines)
 - [Arithmetic helpers](#arithmetic-helpers)
@@ -28,7 +29,7 @@ Two kinds of setting. **Constants** that your program sees, defined by `ottervex
 |---|---|---|
 | `VEX_SCREEN_W` | 180 | Screen window width, at most 256. With the demos' frame loop, `(320 - VEX_SCREEN_W)` must also be a multiple of 4. |
 | `VEX_SCREEN_H` | 240 | Screen window height, at most 240 (the bitmap has 240 rows). |
-| `VEX_ERASE_FILL`, `VEX_ERASE_REDRAW` | 1, 0 | Values of `vex_erase_mode`. |
+| `VEX_ERASE_FILL`, `VEX_ERASE_REDRAW`, `VEX_ERASE_RECT`, `VEX_ERASE_AUTO` | 1, 0, 2, 3 | Values of `vex_erase_mode`. |
 | `VEX_MAX_SHAPE_VERTS` | 32 | Vertices in a shape. |
 | `VEX_MAX_STRIP` | 48 | Vertices in a triangle strip. |
 | `VEX_MAX_VERTS` | 248 | Vertices in a mesh (the length of the `vex_strip_*` arrays). |
@@ -60,7 +61,8 @@ per buffer, `SPRREC = 64` line records for a sprite target) are in `lib/src/vex_
 | Variable | Meaning |
 |---|---|
 | `vex_draw_base` | VRAM high byte of the buffer being drawn: `$00` or `$A0`. Your frame loop toggles it when it flips. |
-| `vex_erase_mode` | `VEX_ERASE_REDRAW` (0) or `VEX_ERASE_FILL` (1). May change at any time. |
+| `vex_erase_mode` | `VEX_ERASE_REDRAW` (0), `VEX_ERASE_FILL` (1), `VEX_ERASE_RECT` (2) or `VEX_ERASE_AUTO` (3). May change at any time (it takes effect at the next `vex_begin_frame`). |
+| `vex_dirty_x0`, `vex_dirty_y0`, `vex_dirty_x1`, `vex_dirty_y1` | For `VEX_ERASE_RECT`: the rectangle (inclusive, window pixels) the current frame draws in. The whole window at `vex_begin_frame` (empty with `VEX_ERASE_AUTO`, where it is added to the tracked rectangle); set it during the frame; `vex_end_frame` keeps it for this buffer's next erase. See [Concepts: erasing](concepts.md#erasing). |
 
 `vex_clear_buffer` zeroes the whole draw buffer and `vex_clear_visible` only the visible
 window; `vex_begin_frame` calls them, and you can too (for example at startup).
@@ -203,6 +205,70 @@ screen, and the usual back-face rule applies per triangle.
 Draws the strip as a wireframe: each edge once, if any triangle containing it
 faces front. Clipped; vertices within +/-1,023. One flush for the whole strip.
 
+## Transforming vertices
+
+### `vex_transform`
+
+Applies a 3x3 matrix and a translation to a list of vertices on VERA's multiply-accumulate
+multiplier, and writes the results where the 3D routines read their vertices:
+
+```
+out = floor((M * v) / 256) + t        for each vertex v = (x, y, z)
+```
+
+| In | |
+|---|---|
+| `vex_xf_m` (9 words) | the matrix **M**, row-major, 8.8 fixed point (256 = 1.0): `x' = m0 x + m1 y + m2 z`, `y' = m3 x + m4 y + m5 z`, `z' = m6 x + m7 y + m8 z`. Any matrix works (rotation, scale, shear). |
+| `vex_xf_t` (3 words) | the translation, added after the matrix. |
+| `vex_xf_n` | the number of vertices, 1 to `VEX_MAX_VERTS` (248). |
+| `vex_xf_src` (pointer) | the source vertices: **six arrays of `vex_xf_n` bytes one after the other**: x low, x high, y low, y high, z low, z high. 16-bit signed. |
+| `vex_xf_dst` (6 words) | the addresses of the six output arrays, same order (each its own array). `vex_xf_dst_strip` sets them to `vex_strip_x`, `vex_strip_xh`, `vex_strip_y`, ... so the result can go straight to `vex_draw_mesh_wire` or `vex_draw_strip3d_wire`. |
+
+Results are 16-bit signed and must fit (no overflow check). The division by 256 rounds down,
+which is a constant half-pixel bias on average, not noise. Entries 0..n-1 of the output arrays
+are written and nothing else.
+
+The cost is about **376 cycles per vertex** (nine multiply-accumulates, no software
+multiplies) plus about 600 per call, against about 1,150 per vertex for the same
+yaw-and-pitch done with `vex_smul7` as the older demos did: 2.2x faster for 12
+vertices, 2.9x for 129 (see [Performance](performance.md)). Each call patches the matrix,
+translation, addresses and count into the routine's own code (it lives in RAM), so
+don't call it from an interrupt, and a program in ROM can't use it.
+
+The routine leaves VERA in multiplier mode like `vex_mult_begin`; the 3D drawing routines
+set it up themselves.
+
+
+```
+        jsr vex_xf_rotate               ; vex_xf_m = yaw, then pitch
+        lda #<CAMZ                      ; translation (0, 0, CAMZ)
+        sta vex_xf_t + 4
+        lda #>CAMZ
+        sta vex_xf_t + 5
+        lda #N                          ; N vertices at my_vertices
+        sta vex_xf_n
+        lda #<my_vertices
+        sta vex_xf_src
+        lda #>my_vertices
+        sta vex_xf_src + 1
+        jsr vex_xf_dst_strip
+        jsr vex_transform
+```
+
+### `vex_xf_rotate`
+
+Sets `vex_xf_m` to a rotation about the vertical axis by `vex_xf_yaw`, then about the
+horizontal axis by `vex_xf_pitch` (256 = a full turn):
+
+```
+x1 = x cos a + z sin a        z1 = z cos a - x sin a
+y2 = y cos b - z1 sin b       z2 = y sin b + z1 cos b
+```
+
+It leaves `vex_xf_t` alone and costs about 800 cycles (a 16-bit sine table and four
+products on the multiplier, rounded). With vertices of up to 127 in each coordinate the
+result is within 2 pixels of exact rotation, usually well under 1.
+
 ## 3D wireframes
 
 Vertices are in camera space: `vex_strip_x`, `vex_strip_y` (as above) and
@@ -236,7 +302,8 @@ then one flush.
 An edge joins vertices `a` and `b`; `f0` and `f1` are the indices of the faces on
 its two sides, or `$FF` for none (an open edge). List each edge once; an edge listed twice is drawn twice.
 `gen_teapot.py` builds this data from patches; `demos/asm/icosa.s` and `teapot.s`
-use it. Pass pointers by storing the low byte then the high byte.
+use it. Pass pointers by storing the low byte then the high byte. The face and edge
+tables may be in banked RAM (see [Memory](#memory)).
 
 ### `vex_project`
 
@@ -257,8 +324,9 @@ For when you generate many lines yourself. The pattern: fill vertex slots, call
 | `vex_clip_line` | Y, X = slots; `vex_lcolor` | Clips (+/-16,383), then adds the visible part. Uses `LV0`/`LV1` as scratch. |
 | `vex_lines_flush` | | Plots all records added since the last flush. Call once per batch. |
 
-Vertex slot `s` is `vex_vsxl,s` / `vex_vsxh,s` (x), `vex_vsy,s` / `vex_vsyh,s` (y; `vex_line_core`
-reads only `vex_vsy`). Use slots below `VSLOTS` (248).
+Vertex slot `s` is `vex_vsxl,s` / `vex_vsxh,s` (x), `vex_vsy,s` / `vex_vsyh,s` (y). `vex_line_core`
+reads only `vex_vsxl` and `vex_vsy`: both ends are on the target, so x and y are single bytes (a
+window is at most 256 pixels each way) and the high bytes are not looked at. `vex_clip_line` uses them. Use slots below `VSLOTS` (248).
 
 ```
         jsr vex_mult_begin
@@ -303,9 +371,18 @@ by `lib/src/gen_tables.py` and are internal.
 
 The library takes about 8 KB of code, 5.7 KB of read-only tables, 1.5 KB of
 initialized data (including the 1.5 KB strip input arrays) and 7.6 KB of
-uninitialized buffers (line and triangle records, vertex slots) in main RAM, plus 68
-bytes of zero page (segment `EXTZP`, `$A9-$EC` with `cx16-asm.cfg`). VRAM
+uninitialized buffers (line and triangle records, vertex slots) in main RAM, plus 70
+bytes of zero page (segment `EXTZP`, `$A9-$EE` with `cx16-asm.cfg`). VRAM
 `$00000-$136FF` is the two bitmaps and scratch.
+
+**Data in banked RAM.** The library never changes the RAM bank (`$00`). Data it reads
+through a pointer - mesh faces and edges (`vex_mesh_faces`, `vex_mesh_edges`), the source
+arrays of `vex_transform` (`vex_xf_src`), shapes (`vex_shp`) - may therefore be in banked RAM
+(`$A000-$BFFF`), provided that its bank is selected when the routine is called and that no
+table crosses `$BFFF` into the next bank. (The test suite keeps its own tables there, in
+bank 1.) Arrays the library reads or writes by name (`vex_strip_x` ..., the `vex_xf_dst`
+outputs of `vex_transform` if they are in banked RAM) follow the same rule. If your
+interrupt handler switches banks, it must put the RAM bank back before returning.
 
 ## Video and the frame loop
 

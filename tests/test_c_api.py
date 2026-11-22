@@ -14,15 +14,16 @@ difference in argument passing, data layout or routine selection shows up. Also:
 import os
 
 import ctest_data as data
-from common import BUILD, PAGES, Machine, Result
+from common import BUILD, PAGES, SCRATCH, Machine, Result, s16
 
 ENTRY = 0x080D                     # crt0, after the BASIC stub
 SPEC = 255                         # scenario that draws an empty frame (and starts the program)
 BUFFERS = (0x00000, 0x0A000)
 SPRITES = (('sprite 64x64', 0x14000, 8), ('sprite 32x32', 0x15000, 2))
 SP, ZP_FREE = 0x22, range(0x3C, 0x80)
-SHAPE_AT, FACES_AT, EDGES_AT = 0x7800, 0x7A00, 0x7B00
-SCENARIOS = list(range(13))
+SHAPE_AT, FACES_AT, EDGES_AT = SCRATCH, SCRATCH + 0x200, SCRATCH + 0x300     # (banked-RAM test scratch)
+XF_SRC, XF_DST = SCRATCH + 0x400, SCRATCH + 0x500      # transform source arrays and a custom destination (six arrays 16 apart)
+SCENARIOS = list(range(19))
 BLANK = {12}                       # scenarios that draw nothing
 
 
@@ -87,6 +88,34 @@ class Ref:
         self.var('mesh_color', color)
         self.mc.call('draw_mesh_wire')
 
+    def transform(self, yaw, pitch, t, to_custom):
+        """The cube about its centre, rotated and moved by the library's transform; returns the
+        points when they were written to custom arrays (else they are in the strip arrays)."""
+        mc = self.mc
+        verts = data.mesh_bytes()[0]
+        n = len(verts)
+        for c in range(3):
+            for i, v in enumerate(verts):
+                x = v[c] - (420 if c == 2 else 0)
+                mc.m(XF_SRC + 2 * c * n + i, x)
+                mc.m(XF_SRC + (2 * c + 1) * n + i, x >> 8)
+        self.var('xf_n', n); self.var('xf_src', XF_SRC, 2)
+        self.var('xf_yaw', yaw); self.var('xf_pitch', pitch)
+        mc.call('xf_rotate')
+        for k, v in enumerate(t):
+            mc.m(self.L['xf_t'] + 2 * k, v)
+            mc.m(self.L['xf_t'] + 2 * k + 1, v >> 8)
+        if to_custom:
+            for k in range(6):
+                mc.m(self.L['xf_dst'] + 2 * k, XF_DST + 16 * k)
+                mc.m(self.L['xf_dst'] + 2 * k + 1, (XF_DST + 16 * k) >> 8)
+        else:
+            mc.call('xf_dst_strip')
+        mc.call('transform')
+        if to_custom:
+            return [tuple(s16(mc.g(XF_DST + 16 * (2 * c) + i) | mc.g(XF_DST + 16 * (2 * c + 1) + i) << 8)
+                          for c in range(3)) for i in range(n)]
+
     def sprite(self, addr, size):
         self.var('spr_addr', addr, 3); self.var('spr_size', size)
         self.mc.call('target_sprite')
@@ -131,6 +160,37 @@ class Ref:
             self.shape('arrow', 16, 16, 64, 40, 0xDD)
             mc.call('target_screen')
             self.line(179, 0, 100, 100, 0x66)
+        elif n == 13:
+            self.transform(20, 9, (10, -5, 420), False)
+            verts, _, _, nf, ne = data.mesh_bytes()
+            self.var('mesh_nv', len(verts)); self.var('mesh_nf', nf); self.var('mesh_ne', ne, 2)
+            self.var('mesh_faces', FACES_AT, 2); self.var('mesh_edges', EDGES_AT, 2)
+            self.var('mesh_color', 0xDD)
+            mc.call('draw_mesh_wire')
+        elif n == 14:
+            pts = self.transform(200, 100, (-20, 8, 400), True)
+            self.vertices(pts)
+            verts, _, _, nf, ne = data.mesh_bytes()
+            self.var('mesh_nv', len(verts)); self.var('mesh_nf', nf); self.var('mesh_ne', ne, 2)
+            self.var('mesh_faces', FACES_AT, 2); self.var('mesh_edges', EDGES_AT, 2)
+            self.var('mesh_color', 0xBB)
+            mc.call('draw_mesh_wire')
+        elif n == 15:
+            self.var('erase_mode', 2)
+            for name, v in zip(('dirty_x0', 'dirty_y0', 'dirty_x1', 'dirty_y1'), (20, 30, 100, 90)):
+                self.var(name, v)
+            self.line(20, 30, 100, 90, 0xDD)
+        elif n == 16:
+            for name, v in zip(('dirty_x0', 'dirty_y0', 'dirty_x1', 'dirty_y1'), (5, 100, 60, 200)):
+                self.var(name, v)
+            self.line(5, 100, 60, 200, 0xAA); self.line(5, 200, 60, 100, 0x99)
+        elif n == 17:
+            for name, v in zip(('dirty_x0', 'dirty_y0', 'dirty_x1', 'dirty_y1'), (70, 10, 150, 20)):
+                self.var(name, v)
+            self.line(70, 10, 150, 20, 0xCC)
+        elif n == 18:
+            self.var('erase_mode', 1)
+            self.line(0, 239, 100, 0, 0x88)
         elif n == 9:
             self.var('erase_mode', 0)
             self.line(0, 0, 179, 100, 0xDD)
@@ -201,6 +261,11 @@ def run():
         if n == 8 and (want['sprite 64x64'][1] == 0 or want['sprite 32x32'][1] == 0):
             res.fail('scenario 8', ['a sprite image is blank'])
 
+        if n == 14:
+            m_c = [s16(cm.g(cm.L['_matrix'] + 2 * i) | cm.g(cm.L['_matrix'] + 2 * i + 1) << 8) for i in range(9)]
+            m_a = [s16(ref.mc.g(ref.L['xf_m'] + 2 * i) | ref.mc.g(ref.L['xf_m'] + 2 * i + 1) << 8) for i in range(9)]
+            if m_c != m_a or m_c == [0] * 9:
+                res.fail('scenario 14', [f'vex_xf_m after vex_rotate: C {m_c}, assembly {m_a}'])
         if n == 12:
             pairs = [(127, 127), (-100, 100), (50, -127), (-128, -128)]
             exp = [ref.smul7(a, b) for a, b in pairs]

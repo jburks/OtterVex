@@ -14,8 +14,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(HERE)
 BUILD = os.path.join(PROJECT, 'build')
-EMU_DIR = os.environ.get('X16EMU_DIR', os.path.normpath(os.path.join(PROJECT, '..', 'x16-emulator')))
-sys.path.insert(0, os.path.join(EMU_DIR, 'testbench'))
+sys.path.insert(0, HERE)
+from emulator import EMU, ROM, TESTBENCH  # noqa: E402
+sys.path.insert(0, TESTBENCH)
 from testbench import X16TestBench  # noqa: E402
 
 
@@ -36,8 +37,21 @@ SIN = [round(127 * math.sin(2 * math.pi * a / 256)) for a in range(256)]
 RECORD_FIELDS = ['inc0', 'al', 'am', 'ah', 'sl', 'sh', 'el', 'eh', 'col']
 
 SCAN, COPY = 0x9000, 0x9040              # tests/helpers.s (built to build/helpers.bin)
-COUNT, PAGES, COPYBUF = 0x8F00, 0x8F02, 0x5000
+COUNT, PAGES = 0x8F00, 0x8F02
+# Test scratch RAM: banked RAM $A000-$BFFF (bank 1, which no test program uses), so program images can grow
+# up to the helpers at $8F00 without colliding with test data. Read-back buffers and test tables go here.
+SCRATCH, SCRATCH_END = 0xA000, 0xC000
+COPYBUF, CHUNK_ROWS = SCRATCH, 48             # read_rows copies 48 rows (30 pages) at a time
 HASH_FN, HASH = 0x9080, 0x8F04            # VRAM hash helper and its result (tests/helpers.s)
+
+
+def program_end(prg):
+    """The end of a program's image in RAM (code, data and BSS), from its linker map."""
+    text = open(os.path.splitext(prg)[0] + '.map').read()
+    seg = text[text.index('Segment list:'):]
+    seg = seg[:seg.index('\n\n', seg.index('----'))]
+    ends = [int(e, 16) for e in re.findall(r'^\w+\s+[0-9A-F]{6}\s+([0-9A-F]{6})', seg, re.M)]
+    return max(e for e in ends if e < 0x9F00)
 
 
 def s16(v):
@@ -54,11 +68,14 @@ class Machine:
         for line in open(sym):
             _, addr, name = line.split()
             self.L[name[1:]] = int(addr, 16)
-        self.e = X16TestBench(os.path.join(EMU_DIR, 'build', 'x16emu'),
-                              ['-rom', os.path.join(EMU_DIR, 'build', 'rom.bin')])
+        self.e = X16TestBench(EMU, ['-rom', ROM])
         self.e.waitReady()
+        self.m(0, 1)                                 # RAM bank 1: the test scratch at $A000
         data = open(prg, 'rb').read()
         load = data[0] | data[1] << 8
+        end = program_end(prg)
+        if end >= 0x8F00:
+            raise RuntimeError(f'{os.path.basename(prg)} reaches ${end:04X}: it would overwrite the test helpers at $8F00')
         for i, b in enumerate(data[2:]):
             self.e.setMemory(load + i, b)
         for i, b in enumerate(open(os.path.join(BUILD, 'helpers.bin'), 'rb').read()):
@@ -111,13 +128,18 @@ class Machine:
         return self.g(COUNT) | self.g(COUNT + 1) << 8
 
     def read_rows(self, y0, nrows):
-        """Copy nrows bitmap rows from y0 to RAM; returns pixel(x, y) -> colour."""
-        self._vram_ptr(self.buffer_base() + y0 * 160)
-        self.m(PAGES, (nrows * 160 + 255) // 256)
-        self.call(COPY)
+        """Read nrows bitmap rows from y0 (a chunk at a time through RAM); returns pixel(x, y) -> colour."""
+        data = bytearray()
+        self.m(COPY + 6, COPYBUF >> 8)                 # (the helper's destination page)                 # the read-back helper's destination page
+        for r in range(0, nrows, CHUNK_ROWS):
+            n = min(CHUNK_ROWS, nrows - r)
+            self._vram_ptr(self.buffer_base() + (y0 + r) * 160)
+            self.m(PAGES, (n * 160 + 255) // 256)
+            self.call(COPY)
+            data += bytes(self.g(COPYBUF + i) for i in range(n * 160))
 
         def pixel(x, y):
-            b = self.g(COPYBUF + (y - y0) * 160 + x // 2)
+            b = data[(y - y0) * 160 + x // 2]
             return b >> 4 if x % 2 == 0 else b & 15
         return pixel
 
