@@ -155,7 +155,7 @@ clips for you. `demos/asm/sprites.s` shows two of them over the screen's own dra
 Point the library at the image, draw, and switch back:
 
 ```
-        lda #<image             ; VRAM address of the image (16-byte aligned)
+        lda #<image             ; VRAM address of the image (32-byte aligned)
         sta vex_spr_addr
         lda #>image
         sta vex_spr_addr+1

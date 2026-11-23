@@ -161,7 +161,8 @@ _vex_set_dirty_rect:
 _vex_target_screen = vex_target_screen
 
 ; void vex_target_sprite(unsigned long addr, unsigned char size): draw into the
-; 4bpp sprite image at VRAM address addr (16-byte aligned); size is 32 or 64.
+; 4bpp sprite image at VRAM address addr (32-byte aligned, as VERA shows sprite images
+; only from 32-byte boundaries); size is 32 or 64.
 _vex_target_sprite:
         sta vex_spr_size
         GETB 0, vex_spr_addr
@@ -455,7 +456,7 @@ _vex_frames = vex_frames           ; the VSYNC counter (wraps at 256)
 ; void vex_sprite_set(unsigned char n, unsigned long image, unsigned char size,
 ;                     int x, int y): show sprite n (1-127; sprite 0 is the KERNAL's
 ; mouse pointer) with its 4bpp image at VRAM address `image` (as passed to
-; vex_target_sprite), size 32 or 64 pixels square, top left at x, y, in front of
+; vex_target_sprite; 32-byte aligned: the low five bits are dropped), size 32 or 64 pixels square, top left at x, y, in front of
 ; both layers, palette offset 0. Call it after vex_wait_vsync, so the sprite changes
 ; between frames. Turns sprites on.
 _vex_sprite_set:

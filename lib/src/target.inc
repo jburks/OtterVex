@@ -22,9 +22,9 @@
 ; projection centre) is the sprite. Drawing is plotted at once: a sprite's lines and
 ; triangles are not recorded, so nothing is erased by vex_begin_frame (use vex_clear_target),
 ; and the screen's own lists are untouched, so sprites can be drawn at any point of
-; a frame. Colour 0 is transparent in a sprite. The image must be 16-byte aligned
-; (VERA wants sprite images 32-byte aligned) and not shown while it is drawn into,
-; or it will tear.
+; a frame. Colour 0 is transparent in a sprite. The image must be 32-byte aligned
+; (drawing needs only 16, but VERA shows sprite images only from 32-byte boundaries)
+; and not shown while it is drawn into, or it will tear.
 
 .segment "BSS"
 vex_spr_addr:   .res 3              ; sprite target inputs: the image's VRAM address

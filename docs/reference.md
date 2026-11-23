@@ -70,8 +70,9 @@ window; `vex_begin_frame` calls them, and you can too (for example at startup).
 ## Render targets (sprites)
 
 By default everything is drawn into the screen buffer. These routines draw into a
-4bpp **sprite image** instead: 32x32 or 64x64 pixels, anywhere in VRAM (16-byte
-aligned; VERA itself wants 32). Every drawing routine above then works as usual,
+4bpp **sprite image** instead: 32x32 or 64x64 pixels, anywhere in VRAM at a 32-byte
+aligned address. (Drawing alone would work at 16-byte alignment, but VERA addresses
+sprite images in 32-byte units, so an image at an odd multiple of 16 cannot be shown.) Every drawing routine above then works as usual,
 with coordinates `0..size-1`, clipping to the sprite, and the projection centred on
 it.
 

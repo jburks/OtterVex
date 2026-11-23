@@ -178,7 +178,8 @@ calling `vex_rotate`.
 ## Drawing into sprites
 
 `vex_target_sprite(addr, size)` makes a 4bpp sprite image of 32x32 or 64x64 pixels
-at VRAM address `addr` (16-byte aligned) the target of every drawing function:
+at VRAM address `addr` (32-byte aligned: VERA shows sprite images only from 32-byte
+boundaries, and `vex_sprite_set` drops the low five bits) the target of every drawing function:
 coordinates are `0..size-1` and everything clips to the sprite. Colour 0 is
 transparent. `vex_target_screen()` goes back. `vex_clear_target()` blanks the
 target. Sprite drawing is plotted at once and is not erased by `vex_begin_frame`, so

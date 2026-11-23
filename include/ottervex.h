@@ -167,8 +167,8 @@ void __fastcall__ vex_transform_to(const unsigned char *src, unsigned char n,
 
 /* --- Drawing into sprites ------------------------------------------------------- */
 
-/* Draw into a 4bpp sprite image of 32x32 or 64x64 pixels at VRAM address addr (16-byte
- * aligned) instead of the screen: coordinates are 0..size-1, everything clips to the
+/* Draw into a 4bpp sprite image of 32x32 or 64x64 pixels at VRAM address addr (32-byte
+ * aligned: VERA shows sprite images only from 32-byte boundaries) instead of the screen: coordinates are 0..size-1, everything clips to the
  * sprite, and colour 0 is transparent. Sprite drawing is plotted at once and is not
  * erased by vex_begin_frame, so call vex_clear_target before redrawing. The screen's
  * own drawing is not disturbed, so this can be done at any point of a frame. Showing
@@ -178,7 +178,8 @@ void vex_target_screen(void);           /* back to the screen (the default) */
 void vex_clear_target(void);            /* blank the sprite, or the screen's window */
 
 /* Show sprite n (1-127; sprite 0 is the KERNAL's mouse pointer) with its image at
- * VRAM address `image` (as given to vex_target_sprite), 32 or 64 pixels square, top
+ * VRAM address `image` (as given to vex_target_sprite; 32-byte aligned, the low five bits
+ * are dropped), 32 or 64 pixels square, top
  * left at (x, y) in screen coordinates, in front of both layers, palette offset 0.
  * Turns sprites on. Call it just after vex_wait_vsync, so that the sprite changes
  * between frames: drawing into one image while showing another and switching with
