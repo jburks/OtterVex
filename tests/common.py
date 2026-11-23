@@ -81,8 +81,8 @@ class Machine:
         for i, b in enumerate(open(os.path.join(BUILD, 'helpers.bin'), 'rb').read()):
             self.e.setMemory(SCAN + i, b)
         if init:
-            self.call('save_state')
-            self.call('init_video')
+            self.call('vex_save_state')
+            self.call('vex_init_video')
 
     def m(self, addr, value):
         self.e.setMemory(addr, value & 255)
@@ -112,7 +112,7 @@ class Machine:
         self.m(0x9F22, 0x10 | (addr >> 16))
 
     def buffer_base(self):
-        return self.g(self.L['draw_base']) << 8
+        return self.g(self.L['vex_draw_base']) << 8
 
     def vram_hash(self, addr, pages):
         """(hash, sum) of `pages` pages of VRAM from addr, computed by tests/helpers.s."""
@@ -145,16 +145,16 @@ class Machine:
 
     def record(self, index):
         """Line record `index` of the current buffer, as a dict of fields."""
-        i = index + MAXREC * self.g(self.L['curbuf'])
-        return {f: self.g(self.L['lr_' + f] + i) for f in RECORD_FIELDS}
+        b = self.g(self.L['ovx_curbuf'])
+        return {f: self.g(self.L[f'ovx_line_lr{b}_' + f] + index) for f in RECORD_FIELDS}
 
     def set_triangle(self, xs, ys, color):
         for i in range(3):
-            self.m(self.L['tx'] + i, xs[i])
-            self.m(self.L['txh'] + i, xs[i] >> 8)
-            self.m(self.L['ty'] + i, ys[i])
-            self.m(self.L['tyh'] + i, ys[i] >> 8)
-        self.m(self.L['tcolor'], color)
+            self.m(self.L['vex_tx'] + i, xs[i])
+            self.m(self.L['vex_txh'] + i, xs[i] >> 8)
+            self.m(self.L['vex_ty'] + i, ys[i])
+            self.m(self.L['vex_tyh'] + i, ys[i] >> 8)
+        self.m(self.L['vex_tcolor'], color)
 
 
 # --- line records (line_core) ---

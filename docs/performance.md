@@ -13,13 +13,21 @@ has not been tested.
 | `strips.s` | filled twisting ribbon + wireframe ring | ~243,000 | 30 fps |
 | `strips.s` (ring only) | wireframe ring | ~106,000 | 60 fps |
 | `icosa.s` | perspective icosahedron crossing the near plane | ~66,000 (with `ERASE_AUTO`; ~80,000 with the full clear) | ~60 fps |
-| `teapot.s` | 129 vertices, 218 faces, 347 edges | ~260,000 (with `ERASE_RECT`; ~284,000 with the full clear) | ~29 fps (30 fps needs about 260,000 every frame) |
+| `teapot.s` | 129 vertices, 218 faces, 347 edges | ~260,000 (with `ERASE_RECT`; ~284,000 with the full clear) | ~29.6 fps (299 frames in 601 VSYNCs; 30 fps needs about 260,000 every frame) |
 | `cube.s` | filled cube, 6 strips, in a 64x64 sprite | ~42,000 (was ~52,000) | 60 fps |
 | `sphere.s` | filled checker sphere, 26 vertices, 48 triangles, in a sprite | ~108,000 (was ~160,000) | 60 fps (was ~30) |
 
 Use these as rough scale for your own scenes. (Before `vex_transform` and the faster
 vertex projection the icosahedron took ~94,500 and the teapot ~446,000 cycles, 15 fps:
 the teapot's vertex rotation alone was ~145,000 of that.)
+
+**Layout.** A read indexed by X or Y costs a cycle more when it crosses a page. The library
+keeps its vertex arrays, line records and lookup tables a page each and page-aligned, which
+removes those crossings, but only when the linker configuration aligns the data segments
+(`lib/cx16-ottervex-asm.cfg`, `lib/c/cx16-ottervex.cfg`). With plain `cx16-asm.cfg` the
+speed depends on where the program's code and data happen to push the arrays: the same
+teapot code measured 293 frames in 601 VSYNCs in one build and 244 in another, after an
+unrelated change moved its data by ~900 bytes. The figures above are with alignment.
 
 ## Where a 3D frame goes
 

@@ -42,7 +42,7 @@ def main():
     args = ap.parse_args()
     with Emu() as e:
         e.load('build/MESHBENCH.PRG', 'build/MESHBENCH.sym')
-        top = e.addr('draw_mesh_wire')
+        top = e.addr('vex_draw_mesh_wire')
         inside = sorted(a for n, a in e.all_syms if n in ('face', 'edges', 'done') and top < a < top + 0x200)
         start, end = inside[1], inside[2]
         e.poke('h_yaw', args.angle[0])

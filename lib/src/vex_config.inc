@@ -7,7 +7,7 @@ SCREEN_W     = 180              ; visible playfield (bitmap rows stay 320 wide)
 .ifndef SCREEN_H
 SCREEN_H     = 240
 .endif
-; Ways to erase the draw buffer at the start of a frame (erase_mode)
+; Ways to erase the draw buffer at the start of a frame (vex_erase_mode)
 ERASE_REDRAW = 0                ; redraw what was drawn there, in color 0
 ERASE_FILL   = 1                ; clear the visible window with 32-bit cache writes
 ERASE_RECT   = 2                ; clear only the rectangle the program said it drew in

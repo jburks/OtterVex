@@ -22,8 +22,9 @@ C, and the test suite.
 | Path | Contents |
 |---|---|
 | `lib/inc/` | **What a program needs**: `ottervex.inc` (declarations of everything the library exports, and its constants) and `vera.inc` (VERA register equates, optional). |
+| `lib/cx16-ottervex-asm.cfg` | The linker configuration for assembly programs: cc65's `cx16-asm.cfg` with `RODATA`, `DATA` and `BSS` page-aligned, so the library's arrays and tables are. |
 | `lib/src/` | **The library's source**, assembled into `build/ottervex.lib`: `ottervex.s` (the unit), `exports.inc` (its public names), and the modules below. |
-| `lib/c/` | The C interface: `ottervex_c.s` (wrappers, a client of the public interface), `cx16-ottervex.cfg` (linker configuration), `gen_config_h.py`. |
+| `lib/c/` | The C interface: `ottervex_c.s` (wrappers, a client of the public interface), `cx16-ottervex.cfg` (linker configuration: upper zero page, page-aligned data), `gen_config_h.py`. |
 
 The modules in `lib/src/`:
 
@@ -52,8 +53,10 @@ The modules in `lib/src/`:
 The modules share zero-page variables, macros, vertex slots and per-buffer generated
 code, and that sharing is where the speed comes from, so they are assembled together as
 **one object**, `ottervex.o`. Only the names in `exports.inc` leave it, each prefixed
-`vex_`: the library's internal names (`t`, `cur`, `strip_n`...) cannot collide with
-yours. `ottervex_c.o`, the C wrappers, is a second object in the same
+`vex_`. Every other label in the library starts with `ovx_` (`ovx_<area>_<name>`, e.g.
+`ovx_line_core0`, `ovx_tri_slope`; the shared zero page is `ovx_<name>`), so the library's
+names cannot collide with yours, now or if the library is split into several objects:
+avoid both prefixes in your own names. `ottervex_c.o`, the C wrappers, is a second object in the same
 `ottervex.lib`; assembly programs do not link it.
 
 ## Using it
@@ -69,7 +72,7 @@ yours. `ottervex_c.o`, the C wrappers, is a second object in the same
 
 ```
 make build/ottervex.lib
-cl65 -t cx16 -C cx16-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
+cl65 -t cx16 -C lib/cx16-ottervex-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
      -o build/GAME.PRG game.s build/ottervex.lib
 ```
 

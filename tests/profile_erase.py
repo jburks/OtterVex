@@ -18,15 +18,15 @@ def main():
         e.load('build/MESHBENCH.PRG', 'build/MESHBENCH.sym')
         e.run_to('run_prep', 'prep_end')
         for mode, name in ((1, 'ERASE_FILL'), (0, 'ERASE_REDRAW (nothing recorded)')):
-            e.poke('erase_mode', mode)
+            e.poke('vex_erase_mode', mode)
             print(f'{name:34}{e.time("run_mesh", "run_mesh", "mesh_start"):8}')
-        e.poke('erase_mode', 2)
+        e.poke('vex_erase_mode', 2)
         for name, x0, y0, x1, y1 in RECTS:
             for k in range(2):
-                e.poke(e.addr('rc_x0') + k, x0)
-                e.poke(e.addr('rc_y0') + k, y0)
-                e.poke(e.addr('rc_x1') + k, x1)
-                e.poke(e.addr('rc_y1') + k, y1)
+                e.poke(e.addr('ovx_buf_rc_x0') + k, x0)
+                e.poke(e.addr('ovx_buf_rc_y0') + k, y0)
+                e.poke(e.addr('ovx_buf_rc_x1') + k, x1)
+                e.poke(e.addr('ovx_buf_rc_y1') + k, y1)
             print(f'ERASE_RECT {name:23}{e.time("run_mesh", "run_mesh", "mesh_start"):8}')
 
 

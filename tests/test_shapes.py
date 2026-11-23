@@ -37,15 +37,15 @@ def run():
         r, verts, ops = shapes[name]
         ang, sc = random.randrange(256), random.randrange(128)
         cx, cy = random.randrange(-60, W + 60), random.randrange(-60, H + 60)
-        mc.call('begin_frame')
-        ln0 = mc.g(L['ln'])
-        mc.set16('shp', L[name])
-        mc.set16('scx', cx)
-        mc.set16('scy', cy)
-        mc.m(L['sang'], ang)
-        mc.m(L['sscale'], sc)
-        mc.m(L['scolor'], 0x77)
-        mc.call('draw_shape')
+        mc.call('vex_begin_frame')
+        ln0 = mc.g(L['ovx_ln'])
+        mc.set16('vex_shp', L[name])
+        mc.set16('vex_scx', cx)
+        mc.set16('vex_scy', cy)
+        mc.m(L['vex_sang'], ang)
+        mc.m(L['vex_sscale'], sc)
+        mc.m(L['vex_scolor'], 0x77)
+        mc.call('vex_draw_shape')
         a, b = (SIN[(ang + 64) & 255] * sc) >> 6, (SIN[ang] * sc) >> 6
         pts = [(cx + ((vx * a - vy * b) >> 8), cy + ((vx * b + vy * a) >> 8)) for vx, vy in verts]
         on = [int(0 <= x < W and 0 <= y < H) for x, y in pts]
@@ -65,10 +65,10 @@ def run():
             errs.append('"inside" shape has an off-screen vertex')
         if kind != 'culled':
             for i, (x, y) in enumerate(pts):
-                got = (mc.g(L['vsxl'] + i) | mc.g(L['vsxh'] + i) << 8, mc.g(L['vsy'] + i))
+                got = (mc.g(L['vex_vsxl'] + i) | mc.g(L['vex_vsxh'] + i) << 8, mc.g(L['vex_vsy'] + i))
                 if got != (x & 0xFFFF, y & 255):
                     errs.append(f'vertex {i}: got {got}, want {(x & 0xFFFF, y & 255)}')
-                if kind == 'partial' and mc.g(L['von'] + i) != on[i]:
+                if kind == 'partial' and mc.g(L['vex_von'] + i) != on[i]:
                     errs.append(f'vertex {i}: on-screen flag wrong')
                 compared += 1
         want_lines, cur = 0, None
@@ -79,7 +79,7 @@ def run():
                 if kind != 'culled' and (on[cur] and on[op] or clip(pts[cur], pts[op]) is not None):
                     want_lines += 1
                 cur = op
-        got_lines = mc.g(L['ln']) - ln0
+        got_lines = mc.g(L['ovx_ln']) - ln0
         if got_lines != want_lines:
             errs.append(f'{got_lines} lines added, want {want_lines}')
         if errs:

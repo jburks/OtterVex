@@ -41,11 +41,11 @@ def model(pts, base, color, plot_end):
 def set_strip(mc, pts, color):
     L = mc.L
     for i, (x, y, z) in enumerate(pts):
-        for name, v in (('strip_x', x), ('strip_y', y), ('strip_z', z)):
+        for name, v in (('vex_strip_x', x), ('vex_strip_y', y), ('vex_strip_z', z)):
             mc.m(L[name] + i, v)
             mc.m(L[name + 'h'] + i, v >> 8)
-    mc.m(L['strip_n'], len(pts))
-    mc.m(L['strip_color'], color)
+    mc.m(L['vex_strip_n'], len(pts))
+    mc.m(L['vex_strip_color'], color)
 
 
 def run():
@@ -66,15 +66,15 @@ def run():
                       for _ in range(random.randrange(3, 14))])
     total = crossing = 0
     for k, pts in enumerate(cases):
-        mc.call('begin_frame')
+        mc.call('vex_begin_frame')
         color = 0x11 * (1 + k % 15)
         set_strip(mc, pts, color)
-        ln0 = mc.g(L['ln'])
-        mc.call('draw_strip3d_wire')
-        want = model(pts, mc.g(L['draw_base']), color, L['plot_end'])
+        ln0 = mc.g(L['ovx_ln'])
+        mc.call('vex_draw_strip3d_wire')
+        want = model(pts, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end'])
         total += len(want)
         crossing += any(p[2] < Z_NEAR for p in pts) and any(p[2] >= Z_NEAR for p in pts)
-        added = mc.g(L['ln']) - ln0
+        added = mc.g(L['ovx_ln']) - ln0
         errs = []
         if added != len(want):
             errs.append(f'{added} lines added, want {len(want)}')

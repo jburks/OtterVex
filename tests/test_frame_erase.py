@@ -14,18 +14,18 @@ def run():
         res = Result(f'frame erase ({mode})')
         for f in range(FRAMES):
             if mode == 'fill':
-                mc.m(L['erase_mode'], 1)
+                mc.m(L['vex_erase_mode'], 1)
             elif mode == 'redraw':
-                mc.m(L['erase_mode'], 0)
+                mc.m(L['vex_erase_mode'], 0)
             else:
-                mc.m(L['erase_mode'], (f // 3) & 1)
-            mc.call('begin_frame')
+                mc.m(L['vex_erase_mode'], (f // 3) & 1)
+            mc.call('vex_begin_frame')
             left = mc.nonzero_in_buffer()
             if left:
                 res.fail(f'frame {f}', [f'{left} bytes left after erase'])
             mc.call('draw_scene')
-            mc.call('end_frame')
-            mc.call('flip')
+            mc.call('vex_end_frame')
+            mc.call('vex_flip')
             mc.m(L['elapsed'], 2)
             mc.call('animate')
         ok &= res.report(f'{FRAMES} frames')

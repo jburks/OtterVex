@@ -81,7 +81,7 @@ the parts of lines that run between points outside it; for a model drawn from pr
 vertices, the bounds of the vertices' positions clamped to the window are enough (see
 `demos/asm/teapot.s`).
 
-**`ERASE_AUTO`.** The library widens the frame's rectangle to every line (`line_core`,
+**`ERASE_AUTO`.** The library widens the frame's rectangle to every line (`vex_line_core`,
 so shapes, strips, meshes, clipped and wireframe lines too) and filled triangle it draws
 into the screen, and `vex_end_frame` keeps that. Drawing into a sprite is not tracked
 (sprites are cleared with `vex_clear_target`). `vex_dirty_x0..y1` start empty in this
@@ -117,7 +117,7 @@ drawing in color 0 erases.
 | 14 | grey | 15 | dark grey |
 
 To use other colors, write your own palette (VRAM `$1FA00`, two bytes per entry) after
-`vex_init_video`, or edit the `palette` table in `lib/src/video.inc` and rebuild the library.
+`vex_init_video`, or edit the `ovx_video_palette` table in `lib/src/video.inc` and rebuild the library.
 
 ## Coordinates and clipping
 
@@ -185,7 +185,7 @@ faces that share the edge). An edge is drawn if either of its faces faces front.
 ## Vertex slots
 
 Internally every drawing routine works on **vertex slots**: arrays `vex_vsxl/vex_vsxh`
-(x), `vex_vsy/vex_vsyh` (y), `von` (on-screen flag) and `vfront` (3D). Slots `0..247`
+(x), `vex_vsy/vex_vsyh` (y), `vex_von` (on-screen flag) and `vex_vfront` (3D). Slots `0..247`
 (`VEX_MAX_VERTS-1`) are for shapes, strips and meshes, which use as many as they have
 vertices. Slots `248` and up are reserved: `LV0/LV1` for `vex_draw_line`, `TV0-TV2`
 for `vex_draw_triangle_wire`, `NV0/NV1` for near-plane crossing points. If you call
@@ -195,8 +195,10 @@ Y and X (see the [Reference](reference.md#low-level-line-routines)).
 ## Zero page and name clashes
 
 The library uses 70 bytes of zero page (segment `EXTZP`, `$A9-$EE`, in the `$A9-$FF` area by
-`cx16-asm.cfg`), so the low zero page is yours. Name clashes cannot happen: the
-library is a linked object that exports only names starting with `vex_` (and `VEX_`
-for the constants in `ottervex.inc`), and its own variables and labels (`t`, `cur`,
-`ln`, `strip_n`...) are invisible to your program. All library routines are free to
+`lib/cx16-ottervex-asm.cfg` and `cx16-asm.cfg`), so the low zero page is yours. Name clashes cannot happen as long as your program
+keeps away from two prefixes: everything public starts with `vex_` (and `VEX_` for the
+constants in `ottervex.inc`), and every other label the library defines starts with
+`ovx_` (`ovx_t`, `ovx_line_core0`, `ovx_tri_slope`...). Today the `ovx_` names do not
+even leave the library's object; the prefix keeps them from colliding if the library is
+ever linked from several objects. All library routines are free to
 clobber A, X and Y unless the reference says otherwise.

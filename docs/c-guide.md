@@ -24,7 +24,7 @@ speed; only the calls and any per-frame arithmetic you write in C cost extra (se
 | `include/ottervex.h` | The declarations. Include this. |
 | `build/ottervex_config.h` | Generated constants (`VEX_SCREEN_W` ...). Needs `-I build`. |
 | `build/ottervex.lib` | The library (`make build/ottervex.lib`): the engine, shared with assembly programs, and the C wrappers, which only C programs link. |
-| `lib/c/cx16-ottervex.cfg` | The linker configuration to use instead of cc65's `cx16.cfg`. |
+| `lib/c/cx16-ottervex.cfg` | The linker configuration to use instead of cc65's `cx16.cfg` (upper zero page for the library; page-aligned data, see [Getting started](getting-started.md)). |
 
 The library keeps its zero-page variables (70 bytes) in the upper zero page,
 `$A9`-`$EE`, which BASIC would use and a C program does not; cc65's own `cx16.cfg`

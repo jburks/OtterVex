@@ -40,17 +40,17 @@ def run():
     asm.m(COPY + 6, DST >> 8)
     n = 0
     for _ in range(FRAMES):
-        asm.call('begin_frame')
+        asm.call('vex_begin_frame')
         for i in range(LINES):
             y0, x1, y1 = i * 19, 179, (i * 19 + n) % 240
-            asm.set16('lx0', 0)
-            asm.m(asm.L['ly0'], y0)
-            asm.set16('lx1', x1)
-            asm.m(asm.L['ly1'], y1)
-            asm.m(asm.L['lcolor'], (i + 1) * 17)
-            asm.call('draw_line')
-        asm.call('end_frame')
-        asm.call('flip')
+            asm.set16('vex_lx0', 0)
+            asm.m(asm.L['vex_ly0'], y0)
+            asm.set16('vex_lx1', x1)
+            asm.m(asm.L['vex_ly1'], y1)
+            asm.m(asm.L['vex_lcolor'], (i + 1) * 17)
+            asm.call('vex_draw_line')
+        asm.call('vex_end_frame')
+        asm.call('vex_flip')
         n += 2
     want = [vram(asm, b, BUFSIZE) for b in BUFFERS]
 

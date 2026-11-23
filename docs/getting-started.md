@@ -26,13 +26,24 @@ source is `game.s`:
 
 ```
 make build/ottervex.lib
-cl65 -t cx16 -C cx16-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
+cl65 -t cx16 -C lib/cx16-ottervex-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
      -o build/GAME.PRG game.s build/ottervex.lib
 ```
 
+`lib/cx16-ottervex-asm.cfg` is cc65's `cx16-asm.cfg` with one change: the `RODATA`, `DATA`
+and `BSS` segments start on a page (`align = $100`). The library's vertex arrays, line
+records and lookup tables are each a page and marked `.align 256`; aligned, a read indexed
+by X never crosses a page (which costs a cycle), so the library's speed does not depend on
+where your program happens to put them. Plain `cx16-asm.cfg` works too: ld65 then warns
+"Segment 'RODATA' isn't aligned properly; the resulting executable might not be functional"
+(and the same for `DATA` and `BSS`). For OtterVeX that warning is harmless: nothing depends
+on the alignment for correctness, only for speed, which then varies by a few percent with
+the layout of your program (on the teapot demo, between 24 and 29 fps). The alignment costs up to 255 bytes of
+padding before each of the three segments and a few hundred inside them.
+
 The library keeps its zero-page variables (70 bytes) in the `EXTZP` segment, which
-`cx16-asm.cfg` maps to `$A9-$FF`; if you use your own linker configuration, give it an
-`EXTZP` segment in the zero page. `make` generates the lookup tables the library needs
+both configurations map to `$A9-$FF`. If you use your own linker configuration, give it an
+`EXTZP` segment in the zero page, and `align = $100` on `RODATA`, `DATA` and `BSS`. `make` generates the lookup tables the library needs
 and builds them in; you do not handle them.
 
 The library is built with a screen window of `VEX_SCREEN_W` x `VEX_SCREEN_H` (180 x 240

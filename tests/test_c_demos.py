@@ -36,10 +36,10 @@ def run():
     for name, asm_name, c_name, frames in DEMOS:
         ref = Machine(os.path.join(BUILD, asm_name + '.PRG'), os.path.join(BUILD, asm_name + '.sym'))
         for _ in range(frames):
-            ref.call('begin_frame')
+            ref.call('vex_begin_frame')
             ref.call('draw_scene')
-            ref.call('end_frame')
-            ref.call('flip')
+            ref.call('vex_end_frame')
+            ref.call('vex_flip')
             ref.m(ref.L['elapsed'], 1)
             ref.call('animate')
         cm = Machine(os.path.join(BUILD, c_name + '.PRG'), os.path.join(BUILD, c_name + '.sym'), init=False)

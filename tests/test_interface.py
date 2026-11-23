@@ -2,6 +2,8 @@
 
   * the object exports only vex_ names, so nothing of the library's internals can collide
     with a program's names;
+  * every label the library defines at file scope is vex_ (public) or ovx_ (internal), so
+    the library can be split into several objects without its names reaching a program's;
   * lib/inc/ottervex.inc imports exactly what the library exports (nothing declared that
     is missing, nothing exported that is undeclared);
   * a program that defines every generic name the library uses internally and used to
@@ -31,6 +33,19 @@ def exports(obj):
     return re.findall(r'Name:\s+"([^"]+)"', out)
 
 
+def file_labels(obj):
+    """Labels at the object's file scope (not inside a .proc, not constants), from its -g info."""
+    out = tool('od65', '--dump-dbgsyms', obj).stdout
+    found = []
+    for block in out.split('Index:')[1:]:
+        typ = re.search(r'Type:.*\((.*)\)', block)
+        owner = re.search(r'Owner:\s+(\d+)', block)
+        name = re.search(r'Name:\s+"([^"]+)"', block)
+        if typ and owner and name and 'SYM_LABEL' in typ.group(1) and owner.group(1) == '0':
+            found.append(name.group(1))
+    return found
+
+
 def run():
     from common import Result
     res = Result('assembly interface (exports, header, namespace)')
@@ -40,6 +55,13 @@ def run():
     stray = [n for n in names if not n.startswith('vex_')]
     if stray:
         res.fail('exports', [f'not vex_ prefixed: {stray[:6]}'])
+
+    labels = file_labels(lib)
+    unprefixed = sorted(n for n in labels if not n.startswith(('vex_', 'ovx_')))
+    if not labels:
+        res.fail('prefixes', ['no file-scope labels found in the debug info (built without -g?)'])
+    elif unprefixed:
+        res.fail('prefixes', [f'{len(unprefixed)} file-scope labels neither vex_ nor ovx_: {unprefixed[:8]}'])
 
     inc = open(os.path.join(PROJECT, 'lib', 'inc', 'ottervex.inc')).read()
     declared = set()
@@ -81,5 +103,5 @@ def run():
         if l2.returncode == 0 or 'different SCREEN_W' not in l2.stderr:
             res.fail('configuration', ['a program assembled for another SCREEN_W linked'])
 
-    return res.report(f'{len(names)} exports, all vex_; header matches; {len(GENERIC)} generic names '
+    return res.report(f'{len(names)} exports, all vex_; {len(labels)} file-scope labels, all vex_ or ovx_; header matches; {len(GENERIC)} generic names '
                       f'coexist; a wrong SCREEN_W is refused')

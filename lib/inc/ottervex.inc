@@ -7,9 +7,11 @@
 ;       jsr vex_begin_frame
 ;
 ; Assemble with the include directory lib/inc, and link build/ottervex.lib with
-; cx16-asm.cfg (the library's zero page is in the EXTZP segment, $A9-$FF there):
+; lib/cx16-ottervex-asm.cfg: cc65's cx16-asm.cfg with RODATA, DATA and BSS page-aligned,
+; so the library's arrays and tables are (cx16-asm.cfg works too, at a speed that
+; depends on where they land). The library's zero page is the EXTZP segment, $A9-$FF:
 ;
-;       cl65 -t cx16 -C cx16-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
+;       cl65 -t cx16 -C lib/cx16-ottervex-asm.cfg -u __EXEHDR__ --asm-include-dir lib/inc \
 ;            -o PROG.PRG prog.s build/ottervex.lib
 ;
 ; Every name the library makes visible starts with vex_ (or VEX_ for constants), so it

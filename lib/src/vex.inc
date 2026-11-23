@@ -5,19 +5,19 @@
 ; exported by exports.inc.
 ;
 ; Module              Routines
-;   math.inc          smul8, smul7, mult_begin, muldiv, shr6, sext
-;   target.inc        target_sprite, target_screen, clear_target
-;   buffer.inc        begin_frame, end_frame, clear_buffer, clear_visible
-;   line.inc          draw_line, line_core, lines_flush, plot_list
-;   clip.inc          clip_line
-;   triangle.inc      draw_triangle (filled), erase_triangles
-;   triangle_wire.inc draw_triangle_wire
-;   strip.inc         draw_strip (filled), draw_strip_wire
-;   project.inc       project, project_verts, facing3d, near_point
-;   strip3d.inc       draw_strip3d_wire
-;   mesh.inc          draw_mesh_wire
-;   shape.inc         draw_shape (2D vector shapes: lists of vectors)
-;   transform.inc     transform (matrix * vertices), xf_rotate
+;   math.inc          vex_smul8, vex_smul7, vex_mult_begin, muldiv, vex_shr6, sext
+;   target.inc        vex_target_sprite, vex_target_screen, vex_clear_target
+;   buffer.inc        vex_begin_frame, vex_end_frame, vex_clear_buffer, vex_clear_visible
+;   line.inc          vex_draw_line, vex_line_core, vex_lines_flush, plot_list
+;   clip.inc          vex_clip_line
+;   triangle.inc      vex_draw_triangle (filled), ovx_tri_erase
+;   triangle_wire.inc vex_draw_triangle_wire
+;   strip.inc         vex_draw_strip (filled), vex_draw_strip_wire
+;   project.inc       project, vex_project_verts, ovx_proj_facing3d, ovx_proj_near_point
+;   strip3d.inc       vex_draw_strip3d_wire
+;   mesh.inc          vex_draw_mesh_wire
+;   shape.inc         vex_draw_shape (2D vector shapes: lists of vectors)
+;   transform.inc     transform (matrix * vertices), vex_xf_rotate
 ;
 .include "vex_config.inc"
 .include "vex_zp.inc"
@@ -32,7 +32,7 @@
 .include "triangle_wire.inc"
 .include "strip.inc"
 .include "strip3d.inc"               ; (before project and mesh: they use its
-.include "project.inc"               ; draw_strip3d_wire::cut and ::edge3)
+.include "project.inc"               ; vex_draw_strip3d_wire::cut and ::edge3)
 .include "mesh.inc"
 .include "transform.inc"
 .include "shape.inc"

@@ -3,12 +3,12 @@
 ; interrupt, and the buffer flip. Public as vex_save_state and so on (exports.inc); the
 ; demos' frame loop (demos/asm/system.inc) and the C adapter (c/ottervex_c.s) use them.
 ;
-;   save_state     remember the video registers and palette (call first)
-;   init_video     set up the bitmap, palette and render target
-;   install_irq    count VSYNCs in `frames` (chained to the KERNAL's handler)
-;   wait_vsync     sleep (WAI) until the next VSYNC
+;   vex_save_state     remember the video registers and palette (call first)
+;   vex_init_video     set up the bitmap, palette and render target
+;   vex_install_irq    count VSYNCs in `frames` (chained to the KERNAL's handler)
+;   vex_wait_vsync     sleep (WAI) until the next VSYNC
 ;   flip           show the buffer just drawn, draw into the other
-;   restore_state  put everything back (call after the IRQ was installed)
+;   vex_restore_state  put everything back (call after the IRQ was installed)
 
 CHROUT  = $FFD2
 CINV    = $0314                 ; KERNAL IRQ vector
@@ -17,65 +17,65 @@ BUF0    = $00                   ; VRAM high bytes of the two buffers
 BUF1    = $A0
 
 VEX_ZP_SEGMENT
-frames:     .res 1              ; incremented by the VSYNC IRQ
-last:       .res 1
+vex_frames:     .res 1              ; incremented by the VSYNC IRQ
+ovx_video_last:       .res 1
 
 .segment "BSS"
-oldirq:     .res 2
-save_video: .res 1
-save_hscale: .res 1
-save_vscale: .res 1
-save_l0cfg: .res 1
-save_l0tile: .res 1
-save_l0hs:  .res 1
-save_hstart: .res 1
-save_hstop: .res 1
-save_pal:   .res 32
+ovx_video_oldirq:     .res 2
+ovx_video_save_video: .res 1
+ovx_video_save_hscale: .res 1
+ovx_video_save_vscale: .res 1
+ovx_video_save_l0cfg: .res 1
+ovx_video_save_l0tile: .res 1
+ovx_video_save_l0hs:  .res 1
+ovx_video_save_hstart: .res 1
+ovx_video_save_hstop: .res 1
+ovx_video_save_pal:   .res 32
 
 
 .segment "CODE"
 ; --- setup / teardown -------------------------------------------------------
 
-.proc save_state
+.proc vex_save_state
         stz VERA_CTRL
         lda VERA_DC_VIDEO
-        sta save_video
+        sta ovx_video_save_video
         lda VERA_DC_HSCALE
-        sta save_hscale
+        sta ovx_video_save_hscale
         lda VERA_DC_VSCALE
-        sta save_vscale
+        sta ovx_video_save_vscale
         lda VERA_L0_CONFIG
-        sta save_l0cfg
+        sta ovx_video_save_l0cfg
         lda VERA_L0_TILEBASE
-        sta save_l0tile
+        sta ovx_video_save_l0tile
         lda VERA_L0_HSCROLL_H
-        sta save_l0hs
+        sta ovx_video_save_l0hs
         lda #DCSEL1
         sta VERA_CTRL
         lda VERA_DC_HSTART
-        sta save_hstart
+        sta ovx_video_save_hstart
         lda VERA_DC_HSTOP
-        sta save_hstop
+        sta ovx_video_save_hstop
         stz VERA_CTRL
-        jsr palette_addr
+        jsr ovx_video_palette_addr
         ldx #0
 :       lda VERA_DATA0
-        sta save_pal,x
+        sta ovx_video_save_pal,x
         inx
         cpx #32
         bne :-
         rts
 .endproc
 
-.proc init_video
+.proc vex_init_video
         lda #BUF1
-        sta draw_base           ; draw into BUF1 while BUF0 is shown
-        jsr clear_buffer
+        sta vex_draw_base           ; draw into BUF1 while BUF0 is shown
+        jsr vex_clear_buffer
         lda #BUF0
-        sta draw_base
-        jsr clear_buffer
+        sta vex_draw_base
+        jsr vex_clear_buffer
         lda #BUF1
-        sta draw_base
+        sta vex_draw_base
 
         stz VERA_CTRL
         lda #64                 ; 2x scale: 320x240
@@ -93,33 +93,33 @@ save_pal:   .res 32
         lda #(320 + SCREEN_W) / 4
         sta VERA_DC_HSTOP
         stz VERA_CTRL
-        lda save_video
+        lda ovx_video_save_video
         and #$0F                ; keep output mode, show only layer 0
         ora #$10
         sta VERA_DC_VIDEO
 
-        jsr palette_addr
+        jsr ovx_video_palette_addr
         ldx #0
-:       lda palette,x
+:       lda ovx_video_palette,x
         sta VERA_DATA0
         inx
         cpx #32
         bne :-
 
-        lda #DCSEL2           ; clear_buffer left FX in line mode
+        lda #DCSEL2           ; vex_clear_buffer left FX in line mode
         sta VERA_CTRL
-        jmp target_screen       ; draw into the screen (begin_frame does this too)
+        jmp vex_target_screen       ; draw into the screen (vex_begin_frame does this too)
 .endproc
 
-.proc install_irq
+.proc vex_install_irq
         sei
         lda CINV
-        sta oldirq
+        sta ovx_video_oldirq
         lda CINV+1
-        sta oldirq+1
-        lda #<irq
+        sta ovx_video_oldirq+1
+        lda #<ovx_video_irq
         sta CINV
-        lda #>irq
+        lda #>ovx_video_irq
         sta CINV+1
         cli
         rts
@@ -127,47 +127,47 @@ save_pal:   .res 32
 
 ; The KERNAL handler we chain to acknowledges VSYNC. While a program runs it
 ; leaves VERA's address and FX registers alone (cursor off, mouse off).
-.proc irq
+.proc ovx_video_irq
         lda VERA_ISR
         and #1
         beq :+
-        inc frames
-:       jmp (oldirq)
+        inc vex_frames
+:       jmp (ovx_video_oldirq)
 .endproc
 
-.proc restore_state
+.proc vex_restore_state
         sei
-        lda oldirq
+        lda ovx_video_oldirq
         sta CINV
-        lda oldirq+1
+        lda ovx_video_oldirq+1
         sta CINV+1
         cli
         lda #DCSEL2
         sta VERA_CTRL
         stz FX_CTRL
         stz VERA_CTRL
-        lda save_video
+        lda ovx_video_save_video
         sta VERA_DC_VIDEO
-        lda save_hscale
+        lda ovx_video_save_hscale
         sta VERA_DC_HSCALE
-        lda save_vscale
+        lda ovx_video_save_vscale
         sta VERA_DC_VSCALE
-        lda save_l0cfg
+        lda ovx_video_save_l0cfg
         sta VERA_L0_CONFIG
-        lda save_l0tile
+        lda ovx_video_save_l0tile
         sta VERA_L0_TILEBASE
-        lda save_l0hs
+        lda ovx_video_save_l0hs
         sta VERA_L0_HSCROLL_H
         lda #DCSEL1
         sta VERA_CTRL
-        lda save_hstart
+        lda ovx_video_save_hstart
         sta VERA_DC_HSTART
-        lda save_hstop
+        lda ovx_video_save_hstop
         sta VERA_DC_HSTOP
         stz VERA_CTRL
-        jsr palette_addr
+        jsr ovx_video_palette_addr
         ldx #0
-:       lda save_pal,x
+:       lda ovx_video_save_pal,x
         sta VERA_DATA0
         inx
         cpx #32
@@ -176,7 +176,7 @@ save_pal:   .res 32
         jmp CHROUT
 .endproc
 
-.proc palette_addr
+.proc ovx_video_palette_addr
         stz VERA_CTRL
         lda #<PALETTE
         sta VERA_ADDR_L
@@ -192,10 +192,10 @@ save_pal:   .res 32
 ; and the WAI are done masked (a VSYNC between them cannot be missed), and CLI then
 ; lets the handler run and count the frame. Any other interrupt just goes round the
 ; loop again. Needs interrupts enabled on entry (they are on return).
-.proc wait_vsync
-        lda frames
+.proc vex_wait_vsync
+        lda vex_frames
 :       sei
-        cmp frames
+        cmp vex_frames
         bne done
         wai
         cli
@@ -205,14 +205,14 @@ done:   cli
 .endproc
 
 ; Show the buffer just drawn and draw into the other one.
-.proc flip
+.proc vex_flip
         stz VERA_CTRL
-        lda draw_base
+        lda vex_draw_base
         lsr a                   ; tile base bits 7:2 = VRAM address bits 16:11
         sta VERA_L0_TILEBASE
-        lda draw_base
+        lda vex_draw_base
         eor #BUF0 ^ BUF1
-        sta draw_base
+        sta vex_draw_base
         lda #DCSEL2
         sta VERA_CTRL
         rts
@@ -221,7 +221,7 @@ done:   cli
 .segment "RODATA"
 
 ; Palette entries 0-15: $GB, $0R
-palette:
+ovx_video_palette:
         .byte $00,$0              ; 0 black
         .byte $04,$0              ; 1-7 tunnel depth gradient, far to near
         .byte $16,$0

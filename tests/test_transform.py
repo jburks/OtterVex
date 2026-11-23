@@ -37,23 +37,23 @@ def model_transform(m, t, verts):
 def load(mc, m, t, verts):
     n = len(verts)
     for k, v in enumerate(m):
-        mc.m(mc.L['xf_m'] + 2 * k, v)
-        mc.m(mc.L['xf_m'] + 2 * k + 1, v >> 8)
+        mc.m(mc.L['vex_xf_m'] + 2 * k, v)
+        mc.m(mc.L['vex_xf_m'] + 2 * k + 1, v >> 8)
     for k, v in enumerate(t):
-        mc.m(mc.L['xf_t'] + 2 * k, v)
-        mc.m(mc.L['xf_t'] + 2 * k + 1, v >> 8)
+        mc.m(mc.L['vex_xf_t'] + 2 * k, v)
+        mc.m(mc.L['vex_xf_t'] + 2 * k + 1, v >> 8)
     for c in range(3):
         for i, v in enumerate(verts):
             mc.m(SRC + 2 * c * n + i, v[c])
             mc.m(SRC + (2 * c + 1) * n + i, v[c] >> 8)
-    mc.m(mc.L['xf_n'], n)
-    mc.set16('xf_src', SRC)
+    mc.m(mc.L['vex_xf_n'], n)
+    mc.set16('vex_xf_src', SRC)
 
 
 def read(mc, n, custom=False):
     L = mc.L
     cols = []
-    for c, (lo, hi) in enumerate((('strip_x', 'strip_xh'), ('strip_y', 'strip_yh'), ('strip_z', 'strip_zh'))):
+    for c, (lo, hi) in enumerate((('vex_strip_x', 'vex_strip_xh'), ('vex_strip_y', 'vex_strip_yh'), ('vex_strip_z', 'vex_strip_zh'))):
         a, b = (DST + 512 * c, DST + 512 * c + 256) if custom else (L[lo], L[hi])
         cols.append([s16(mc.g(a + i) | mc.g(b + i) << 8) for i in range(n)])
     return list(zip(*cols))
@@ -73,17 +73,17 @@ def run():
         n = len(verts)
         L = mc.L
         arrays = [DST + 256 * k for k in range(6)] if custom else \
-            [L[a] for a in ('strip_x', 'strip_xh', 'strip_y', 'strip_yh', 'strip_z', 'strip_zh')]
+            [L[a] for a in ('vex_strip_x', 'vex_strip_xh', 'vex_strip_y', 'vex_strip_yh', 'vex_strip_z', 'vex_strip_zh')]
         for off in (n, n + 1) if n < 248 else ():   # sentinels just past the last output (the strip arrays are 248 long)
             for a in arrays:
                 mc.m(a + off, 0xA5)
         load(mc, m, t, verts)
-        mc.call('xf_dst_strip')
+        mc.call('vex_xf_dst_strip')
         if custom:
             for k in range(6):
-                mc.m(L['xf_dst'] + 2 * k, DST + 256 * k)
-                mc.m(L['xf_dst'] + 2 * k + 1, (DST + 256 * k) >> 8)
-        mc.call('transform', timeout=60)
+                mc.m(L['vex_xf_dst'] + 2 * k, DST + 256 * k)
+                mc.m(L['vex_xf_dst'] + 2 * k + 1, (DST + 256 * k) >> 8)
+        mc.call('vex_transform', timeout=60)
         want = model_transform(m, t, verts)
         got = read(mc, n, custom)
         errs = []
@@ -129,18 +129,18 @@ def run():
     verts = [(rnd(127), rnd(127), rnd(127)) for _ in range(40)] + [(127, 127, 127), (-127, -127, -127)]
     for yaw, pitch in angles:
         cases += 1
-        mc.m(mc.L['xf_yaw'], yaw)
-        mc.m(mc.L['xf_pitch'], pitch)
-        mc.call('xf_rotate')
-        got = [s16(mc.g(mc.L['xf_m'] + 2 * k) | mc.g(mc.L['xf_m'] + 2 * k + 1) << 8) for k in range(9)]
+        mc.m(mc.L['vex_xf_yaw'], yaw)
+        mc.m(mc.L['vex_xf_pitch'], pitch)
+        mc.call('vex_xf_rotate')
+        got = [s16(mc.g(mc.L['vex_xf_m'] + 2 * k) | mc.g(mc.L['vex_xf_m'] + 2 * k + 1) << 8) for k in range(9)]
         want = model_matrix(yaw, pitch)
         if got != want:
             res.fail(('rotate', yaw, pitch), [f'matrix {got}, model {want}'])
             continue
         t = (0, 0, 330)
         load(mc, got, t, verts)
-        mc.call('xf_dst_strip')
-        mc.call('transform', timeout=60)
+        mc.call('vex_xf_dst_strip')
+        mc.call('vex_transform', timeout=60)
         a, b = 2 * math.pi * yaw / 256, 2 * math.pi * pitch / 256
         for (x, y, z), g in zip(verts, read(mc, len(verts))):
             x1 = x * math.cos(a) + z * math.sin(a)

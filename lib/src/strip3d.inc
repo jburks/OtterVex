@@ -1,195 +1,195 @@
-; draw_strip3d_wire: perspective wireframe triangle strips in camera space.
+; vex_draw_strip3d_wire: perspective wireframe triangle strips in camera space.
 
 .segment "BSS"
-tri3:       .res 3              ; draw_strip3d_wire: a triangle being cut,
-poly:       .res 4              ; the vertices of its part in front,
-npoly:      .res 1
-nvnext:     .res 1              ; the next slot for a crossing point,
-cutk:       .res 1              ; the corner being walked,
-cv:         .res 1              ; and that corner and the next
-cw:         .res 1
-e3i:        .res 1              ; an edge's ends
-e3j:        .res 1
-npd:        .res 1              ; near_point: destination slot, behind and
-npb:        .res 1              ; front vertices
-npf:        .res 1
+ovx_s3d_tri3:       .res 3              ; vex_draw_strip3d_wire: a triangle being cut,
+ovx_s3d_poly:       .res 4              ; the vertices of its part in front,
+ovx_s3d_npoly:      .res 1
+ovx_s3d_nvnext:     .res 1              ; the next slot for a crossing point,
+ovx_s3d_cutk:       .res 1              ; the corner being walked,
+ovx_s3d_cv:         .res 1              ; and that corner and the next
+ovx_s3d_cw:         .res 1
+ovx_s3d_e3i:        .res 1              ; an edge's ends
+ovx_s3d_e3j:        .res 1
+ovx_s3d_npd:        .res 1              ; ovx_proj_near_point: destination slot, behind and
+ovx_s3d_npb:        .res 1              ; front vertices
+ovx_s3d_npf:        .res 1
 .segment "RODATA"
-cut_next:   .byte 1, 2, 0       ; draw_strip3d_wire: the next corner of a triangle
+ovx_s3d_cut_next:   .byte 1, 2, 0       ; vex_draw_strip3d_wire: the next corner of a triangle
 .segment "CODE"
 
-; draw_strip3d_wire: draw a triangle strip given in camera space - strip_x,
-; strip_y, strip_z (16-bit signed: x right, y down, z = depth ahead of the
-; camera; |x|, |y|, |z| <= 1023 and z < PROJ_SIZE), strip_n vertices - as a
-; perspective wireframe in strip_color, clipped at the near plane z = Z_NEAR.
+; vex_draw_strip3d_wire: draw a triangle strip given in camera space - vex_strip_x,
+; vex_strip_y, vex_strip_z (16-bit signed: x right, y down, z = depth ahead of the
+; camera; |x|, |y|, |z| <= 1023 and z < PROJ_SIZE), vex_strip_n vertices - as a
+; perspective wireframe in vex_strip_color, clipped at the near plane z = Z_NEAR.
 ; Triangles, the odd-triangle swap and the edge rule are those of
-; draw_strip_wire. Facing: a triangle wholly in front of the near plane faces
+; vex_draw_strip_wire. Facing: a triangle wholly in front of the near plane faces
 ; front if it is counter-clockwise on screen; one crossing the plane is first
 ; cut at it (which keeps its orientation) and the winding of the part in front
 ; decides; one wholly behind is not drawn. An edge with one end behind the plane
 ; is drawn from the other end to where it crosses the plane; edges are then
 ; clipped to the screen as needed. Uses vertex slots 0..strip_n-1, NV0 and NV1.
-.proc draw_strip3d_wire
-        lda strip_n
+.proc vex_draw_strip3d_wire
+        lda vex_strip_n
         cmp #3
         bcs :+
         rts                     ; fewer than 3 vertices: no triangles
 :       sbc #2                  ; (carry set)
-        sta strip_left
-        jsr mult_begin
+        sta ovx_strip_left
+        jsr vex_mult_begin
 
-        ldx strip_n             ; project the vertices in front of the near plane
-        jsr project_verts
+        ldx vex_strip_n             ; project the vertices in front of the near plane
+        jsr vex_project_verts
 
         ; Facing of each triangle (even t: vertices t, t+1, t+2; odd t swaps the
-        ; first two). Bit 7 of strip_front set = front-facing.
+        ; first two). Bit 7 of ovx_strip_front set = front-facing.
         ldx #0
-face:   stx strip_i
+face:   stx ovx_strip_i
         txa
         lsr a
         bcs :+
-        stx sva                 ; even
+        stx ovx_strip_sva                 ; even
         inx
-        stx svb
+        stx ovx_strip_svb
         bra :++
-:       stx svb                 ; odd
+:       stx ovx_strip_svb                 ; odd
         inx
-        stx sva
+        stx ovx_strip_sva
 :       inx
-        stx svc
-        jsr facing3d
-        ldx strip_i
-        sta strip_front,x
+        stx ovx_strip_svc
+        jsr ovx_proj_facing3d
+        ldx ovx_strip_i
+        sta ovx_strip_front,x
         inx
-        cpx strip_left
+        cpx ovx_strip_left
         bne face
 
-        ; Edges, as in draw_strip_wire.
-        lda strip_color
-        sta lcolor
+        ; Edges, as in vex_draw_strip_wire.
+        lda vex_strip_color
+        sta vex_lcolor
         ldx #0
-edges:  stx strip_i
-        lda strip_front,x
+edges:  stx ovx_strip_i
+        lda ovx_strip_front,x
         cpx #0
         beq :+
-        ora strip_front-1,x
+        ora ovx_strip_front-1,x
 :       tay                     ; (flags from A, not from cpx)
         bpl :+
         txa                     ; edge t-(t+1)
         tay
         inx
         jsr edge3
-:       ldx strip_i
-        lda strip_front,x
+:       ldx ovx_strip_i
+        lda ovx_strip_front,x
         bpl :+
         txa                     ; edge t-(t+2)
         tay
         inx
         inx
         jsr edge3
-:       ldx strip_i
+:       ldx ovx_strip_i
         inx
-        cpx strip_left
+        cpx ovx_strip_left
         bne edges
         dex                     ; the last triangle, n-3
-        lda strip_front,x
+        lda ovx_strip_front,x
         bpl :+
         inx                     ; edge (n-2)-(n-1)
         txa
         tay
         inx
         jsr edge3
-:       jmp lines_flush
+:       jmp vex_lines_flush
 
 ; edge3: the edge from strip vertex Y to strip vertex X
-edge3:  sty e3i
-        stx e3j
-        lda vfront,y
-        and vfront,x
+edge3:  sty ovx_s3d_e3i
+        stx ovx_s3d_e3j
+        lda vex_vfront,y
+        and vex_vfront,x
         bpl :+
-        lda von,y               ; both in front: projected already
-        and von,x
+        lda vex_von,y               ; both in front: projected already
+        and vex_von,x
         beq clip
-        jmp line_core
-clip:   jmp clip_line
-:       lda vfront,y
-        ora vfront,x
+        jmp vex_line_core
+clip:   jmp vex_clip_line
+:       lda vex_vfront,y
+        ora vex_vfront,x
         bmi :+
         rts                     ; both behind the near plane
-:       lda vfront,y
+:       lda vex_vfront,y
         bpl :+
-        ldy e3j                 ; Y in front, X behind: Y to X's crossing point
-        ldx e3i
+        ldy ovx_s3d_e3j                 ; Y in front, X behind: Y to X's crossing point
+        ldx ovx_s3d_e3i
         lda #NV0
-        jsr near_point
-        ldy e3i
+        jsr ovx_proj_near_point
+        ldy ovx_s3d_e3i
         ldx #NV0
-        jmp clip_line
-:       ldy e3i                 ; X in front, Y behind: Y's crossing point to X
-        ldx e3j
+        jmp vex_clip_line
+:       ldy ovx_s3d_e3i                 ; X in front, Y behind: Y's crossing point to X
+        ldx ovx_s3d_e3j
         lda #NV0
-        jsr near_point
+        jsr ovx_proj_near_point
         ldy #NV0
-        ldx e3j
-        jmp clip_line
+        ldx ovx_s3d_e3j
+        jmp vex_clip_line
 
 ; cut: replace sva, svb, svc - a triangle crossing the near plane - with the
 ; first three vertices of its part in front of the plane, in the same order
 ; (walking its corners: a corner in front is kept, and where the next edge
 ; crosses the plane its crossing point is added, in slots NV0 and NV1).
-cut:    lda sva
-        sta tri3
-        lda svb
-        sta tri3+1
-        lda svc
-        sta tri3+2
-        stz npoly
+cut:    lda ovx_strip_sva
+        sta ovx_s3d_tri3
+        lda ovx_strip_svb
+        sta ovx_s3d_tri3+1
+        lda ovx_strip_svc
+        sta ovx_s3d_tri3+2
+        stz ovx_s3d_npoly
         lda #NV0
-        sta nvnext
+        sta ovx_s3d_nvnext
         ldy #0
-walk:   sty cutk
-        lda tri3,y              ; cv = this corner, cw = the next
-        sta cv
-        lda cut_next,y
+walk:   sty ovx_s3d_cutk
+        lda ovx_s3d_tri3,y              ; cv = this corner, cw = the next
+        sta ovx_s3d_cv
+        lda ovx_s3d_cut_next,y
         tay
-        lda tri3,y
-        sta cw
-        ldx cv
-        lda vfront,x
+        lda ovx_s3d_tri3,y
+        sta ovx_s3d_cw
+        ldx ovx_s3d_cv
+        lda vex_vfront,x
         bpl :+
-        ldy npoly               ; in front: keep it
+        ldy ovx_s3d_npoly               ; in front: keep it
         txa
-        sta poly,y
-        inc npoly
-:       ldx cv                  ; does the edge to the next corner cross?
-        lda vfront,x
-        ldx cw
-        eor vfront,x
+        sta ovx_s3d_poly,y
+        inc ovx_s3d_npoly
+:       ldx ovx_s3d_cv                  ; does the edge to the next corner cross?
+        lda vex_vfront,x
+        ldx ovx_s3d_cw
+        eor vex_vfront,x
         bpl nocross
-        ldx cv
-        lda vfront,x
+        ldx ovx_s3d_cv
+        lda vex_vfront,x
         bmi :+
-        ldy cv                  ; this corner behind, the next in front
-        ldx cw
+        ldy ovx_s3d_cv                  ; this corner behind, the next in front
+        ldx ovx_s3d_cw
         bra :++
-:       ldy cw                  ; this corner in front, the next behind
-        ldx cv
-:       lda nvnext
-        jsr near_point
-        ldy npoly
-        lda nvnext
-        sta poly,y
-        inc npoly
-        inc nvnext
+:       ldy ovx_s3d_cw                  ; this corner in front, the next behind
+        ldx ovx_s3d_cv
+:       lda ovx_s3d_nvnext
+        jsr ovx_proj_near_point
+        ldy ovx_s3d_npoly
+        lda ovx_s3d_nvnext
+        sta ovx_s3d_poly,y
+        inc ovx_s3d_npoly
+        inc ovx_s3d_nvnext
 nocross:
-        ldy cutk
+        ldy ovx_s3d_cutk
         iny
         cpy #3
         bne walk
-        lda poly
-        sta sva
-        lda poly+1
-        sta svb
-        lda poly+2
-        sta svc
+        lda ovx_s3d_poly
+        sta ovx_strip_sva
+        lda ovx_s3d_poly+1
+        sta ovx_strip_svb
+        lda ovx_s3d_poly+2
+        sta ovx_strip_svc
         rts
 .endproc

@@ -329,7 +329,7 @@ tables may be in banked RAM (see [Memory](#memory)).
 
 Projects one point. In: `vex_px3`, `vex_py3`, `vex_pz3` (16-bit signed camera space). Out:
 `vex_prx`, `vex_pry` (16-bit screen position, which may be off screen). Needs `Z_NEAR <=
-z < PROJ_SIZE` and `|x|, |y| < 2,048`. **Requires `mult_begin` first.** Accurate
+z < PROJ_SIZE` and `|x|, |y| < 2,048`. **Requires `vex_mult_begin` first.** Accurate
 to within 0.68 pixel of the true projection.
 
 ### `vex_project_verts`
@@ -362,7 +362,7 @@ For when you generate many lines yourself. The pattern: fill vertex slots, call
 
 | Routine | In | Does |
 |---|---|---|
-| `vex_mult_begin` | | Switch FX to multiplier mode. Required before `vex_line_core`, `vex_clip_line`, `vex_project`, `near_point`, `vex_muldiv`. A flush leaves FX in line mode, so call it again after every flush. |
+| `vex_mult_begin` | | Switch FX to multiplier mode. Required before `vex_line_core`, `vex_clip_line`, `vex_project`, `vex_muldiv`, and the near-plane clipping inside the 3D routines. A flush leaves FX in line mode, so call it again after every flush. |
 | `vex_line_core` | Y, X = slots of two **on-screen** vertices; `vex_lcolor` | Adds the line to the current buffer's list. |
 | `vex_clip_line` | Y, X = slots; `vex_lcolor` | Clips (+/-16,383), then adds the visible part. Uses `LV0`/`LV1` as scratch. |
 | `vex_lines_flush` | | Plots all records added since the last flush. Call once per batch. |
@@ -412,10 +412,13 @@ by `lib/src/gen_tables.py` and are internal.
 
 ## Memory
 
-The library takes about 8 KB of code, 5.7 KB of read-only tables, 1.5 KB of
-initialized data (including the 1.5 KB strip input arrays) and 7.6 KB of
+The library takes about 10.2 KB of code, 7.3 KB of read-only tables, 1.8 KB of
+initialized data (including the 1.5 KB strip input arrays) and 8.4 KB of
 uninitialized buffers (line and triangle records, vertex slots) in main RAM, plus 70
-bytes of zero page (segment `EXTZP`, `$A9-$EE` with `cx16-asm.cfg`). VRAM
+bytes of zero page (segment `EXTZP`, `$A9-$EE` with `lib/cx16-ottervex-asm.cfg` or
+`cx16-asm.cfg`). The hot arrays and tables are page-aligned when the linker configuration
+aligns `RODATA`, `DATA` and `BSS` (the library's configurations do): that adds up to 255
+bytes of padding before each of those segments, and keeps indexed reads from crossing pages. VRAM
 `$00000-$136FF` is the two bitmaps and scratch.
 
 **Data in banked RAM.** The library never changes the RAM bank (`$00`). Data it reads

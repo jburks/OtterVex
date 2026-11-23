@@ -26,12 +26,12 @@ def strip_triangles(pts):
 def set_strip(mc, pts, color):
     L = mc.L
     for i, (x, y) in enumerate(pts):
-        mc.m(L['strip_x'] + i, x)
-        mc.m(L['strip_xh'] + i, x >> 8)
-        mc.m(L['strip_y'] + i, y)
-        mc.m(L['strip_yh'] + i, y >> 8)
-    mc.m(L['strip_n'], len(pts))
-    mc.m(L['strip_color'], color)
+        mc.m(L['vex_strip_x'] + i, x)
+        mc.m(L['vex_strip_xh'] + i, x >> 8)
+        mc.m(L['vex_strip_y'] + i, y)
+        mc.m(L['vex_strip_yh'] + i, y >> 8)
+    mc.m(L['vex_strip_n'], len(pts))
+    mc.m(L['vex_strip_color'], color)
 
 
 def band(x0, y0, width, height, n):
@@ -91,11 +91,11 @@ def run_strips():
             cases.append(('reversed band', swap_pairs(pts), 0))
         for label, p, want in cases:
             bands += 1
-            mc.call('begin_frame')
+            mc.call('vex_begin_frame')
             set_strip(mc, p, 0x33)
-            ln0 = mc.g(L['ln'])
-            mc.call('draw_strip_wire')
-            edges = mc.g(L['ln']) - ln0
+            ln0 = mc.g(L['ovx_ln'])
+            mc.call('vex_draw_strip_wire')
+            edges = mc.g(L['ovx_ln']) - ln0
             if edges != want:
                 res.fail((label, n), [f'{edges} edges drawn, want {want}'])
 
@@ -106,14 +106,14 @@ def run_strips():
         filled.append([(x0 + random.randrange(70), y0 + random.randrange(70))
                        for _ in range(random.randrange(3, 12))])
     for pts in filled:
-        mc.call('begin_frame')
+        mc.call('vex_begin_frame')
         errs = []
         left = mc.nonzero_in_buffer()
         if left:
             errs.append(f'buffer not blank after erase ({left} bytes)')
         set_strip(mc, pts, 0x66)
-        mc.call('draw_strip')
-        mc.call('end_frame')
+        mc.call('vex_draw_strip')
+        mc.call('vex_end_frame')
         want = set()
         for xs, ys in strip_triangles(pts):
             want |= triangle_pixels(xs, ys) or set()
@@ -138,14 +138,14 @@ def run_strips():
                       for _ in range(random.randrange(3, 16))])
     total = 0
     for k, pts in enumerate(wires):
-        mc.call('begin_frame')
+        mc.call('vex_begin_frame')
         color = 0x11 * (1 + k % 15)
         set_strip(mc, pts, color)
-        ln0 = mc.g(L['ln'])
-        mc.call('draw_strip_wire')
-        want = wire_records(pts, mc.g(L['draw_base']), color, L['plot_end'])
+        ln0 = mc.g(L['ovx_ln'])
+        mc.call('vex_draw_strip_wire')
+        want = wire_records(pts, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end'])
         total += len(want)
-        added = mc.g(L['ln']) - ln0
+        added = mc.g(L['ovx_ln']) - ln0
         errs = []
         if added != len(want):
             errs.append(f'{added} lines added, want {len(want)}')
@@ -189,35 +189,35 @@ def run_indexed():
             strips.append((ids, 0x11 * random.randrange(1, 16)))
             index += ids
         for i, (x, y) in enumerate(pool):
-            mc.m(L['vsxl'] + i, x); mc.m(L['vsxh'] + i, x >> 8)
-            mc.m(L['vsy'] + i, y); mc.m(L['vsyh'] + i, y >> 8)
+            mc.m(L['vex_vsxl'] + i, x); mc.m(L['vex_vsxh'] + i, x >> 8)
+            mc.m(L['vex_vsy'] + i, y); mc.m(L['vex_vsyh'] + i, y >> 8)
         hashes = []
         for method in ('gather', 'indexed'):
-            mc.call('begin_frame')
-            tn0 = mc.g(L['tn'])
+            mc.call('vex_begin_frame')
+            tn0 = mc.g(L['ovx_tri_tn'])
             if method == 'gather':
                 for ids, col in strips:
                     if len(ids) < 3:
                         continue
                     for j, s in enumerate(ids):
                         x, y = pool[s]
-                        mc.m(L['strip_x'] + j, x); mc.m(L['strip_xh'] + j, x >> 8)
-                        mc.m(L['strip_y'] + j, y); mc.m(L['strip_yh'] + j, y >> 8)
-                    mc.m(L['strip_n'], len(ids)); mc.m(L['strip_color'], col)
-                    mc.call('draw_strip')
+                        mc.m(L['vex_strip_x'] + j, x); mc.m(L['vex_strip_xh'] + j, x >> 8)
+                        mc.m(L['vex_strip_y'] + j, y); mc.m(L['vex_strip_yh'] + j, y >> 8)
+                    mc.m(L['vex_strip_n'], len(ids)); mc.m(L['vex_strip_color'], col)
+                    mc.call('vex_draw_strip')
             else:
                 for j, (ids, col) in enumerate(strips):
                     mc.m(SIZES + j, len(ids)); mc.m(COLORS + j, col)
                 for j, s in enumerate(index):
                     mc.m(INDEX + j, s)
-                mc.m(L['istrip_n'], len(strips))
-                mc.set16('istrip_sizes', SIZES); mc.set16('istrip_index', INDEX); mc.set16('istrip_colors', COLORS)
-                mc.call('draw_strips_indexed')
-            hashes.append((mc.vram_hash(mc.buffer_base(), 150), mc.g(L['tn']) - tn0))
-            mc.call('end_frame')
+                mc.m(L['vex_istrip_n'], len(strips))
+                mc.set16('vex_istrip_sizes', SIZES); mc.set16('vex_istrip_index', INDEX); mc.set16('vex_istrip_colors', COLORS)
+                mc.call('vex_draw_strips_indexed')
+            hashes.append((mc.vram_hash(mc.buffer_base(), 150), mc.g(L['ovx_tri_tn']) - tn0))
+            mc.call('vex_end_frame')
         cases += 1
         if hashes[0] != hashes[1]:
             res.fail(k, [f'gathered {hashes[0]}, indexed {hashes[1]}'])
         if k % 2:
-            mc.m(L['draw_base'], mc.g(L['draw_base']) ^ 0xA0)
+            mc.m(L['vex_draw_base'], mc.g(L['vex_draw_base']) ^ 0xA0)
     return res.report(f'{cases} sets of strips')

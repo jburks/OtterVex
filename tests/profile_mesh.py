@@ -21,7 +21,7 @@ ANGLES = [(0, 14), (37, 0), (100, 20), (160, 8), (230, 30)]
 def main():
     with Emu() as e:
         e.load('build/MESHBENCH.PRG', 'build/MESHBENCH.sym')
-        top = e.addr('draw_mesh_wire')
+        top = e.addr('vex_draw_mesh_wire')
         # the labels inside draw_mesh_wire / lines_flush (the library's -g symbols); the mesh's
         # are the ones inside draw_mesh_wire's address range
         inside = sorted(a for n, a in e.all_syms if n in ('face', 'edges', 'done') and top < a < top + 0x200)

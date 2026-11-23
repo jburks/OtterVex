@@ -27,19 +27,19 @@ def run_fill():
                       tuple(by + random.randrange(86) for _ in range(3))))
     drawn = culled = edge_pixels = 0
     for xs, ys in cases:
-        mc.call('begin_frame')
+        mc.call('vex_begin_frame')
         errs = []
         left = mc.nonzero_in_buffer()
         if left:
             errs.append(f'buffer not blank after erase ({left} bytes)')
         mc.set_triangle(xs, ys, 0x55)
-        tn0 = mc.g(L['tn'])
-        mc.call('draw_triangle')
-        mc.call('end_frame')
+        tn0 = mc.g(L['ovx_tri_tn'])
+        mc.call('vex_draw_triangle')
+        mc.call('vex_end_frame')
         want = triangle_pixels(xs, ys)
         if want is None:
             culled += 1
-            if mc.g(L['tn']) != tn0:
+            if mc.g(L['ovx_tri_tn']) != tn0:
                 errs.append('back-facing triangle was recorded')
             if mc.nonzero_in_buffer():
                 errs.append('back-facing triangle drew pixels')
@@ -72,7 +72,7 @@ def run_slopes():
     L = mc.L
     res = Result('filled-triangle edge slopes (tslope)')
     dxs = sorted({0, 1, 2, 3, 15, 16, 17, 31, 32, 63, 64, 100, 127, 128, 129, 191, 200, 254, 255})
-    mc.call('mult_begin')
+    mc.call('vex_mult_begin')
     n = 0
     for dy in range(1, 240):
         for adx in dxs:
@@ -80,10 +80,10 @@ def run_slopes():
                 dx = sgn * adx
                 x0 = 0 if dx >= 0 else 255
                 x1 = x0 + dx
-                mc.m(L['tvx'], x0); mc.m(L['tvy'], 0)
-                mc.m(L['tvx'] + 1, x1); mc.m(L['tvy'] + 1, dy)
+                mc.m(L['ovx_tri_tvx'], x0); mc.m(L['ovx_tri_tvy'], 0)
+                mc.m(L['ovx_tri_tvx'] + 1, x1); mc.m(L['ovx_tri_tvy'] + 1, dy)
                 mc.e.setX(0); mc.e.setY(1)
-                mc.call('tslope')
+                mc.call('ovx_tri_slope')
                 got = (mc.e.getA(), mc.e.getX())
                 want = _tslope(dx, dy)
                 n += 1

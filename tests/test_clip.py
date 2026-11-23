@@ -26,19 +26,19 @@ def run():
                (random.randrange(W), random.randrange(H))) for _ in range(60)]
     drawn = grazes = 0
     for p0, p1 in cases:
-        mc.call('begin_frame')
-        mc.call('mult_begin')
+        mc.call('vex_begin_frame')
+        mc.call('vex_mult_begin')
         for i, (x, y) in ((0, p0), (1, p1)):
-            mc.m(L['vsxl'] + i, x)
-            mc.m(L['vsxh'] + i, x >> 8)
-            mc.m(L['vsy'] + i, y)
-            mc.m(L['vsyh'] + i, y >> 8)
-        ln0 = mc.g(L['ln'])
-        mc.call('clip_line', y=0, x=1)
-        added = mc.g(L['ln']) - ln0
+            mc.m(L['vex_vsxl'] + i, x)
+            mc.m(L['vex_vsxh'] + i, x >> 8)
+            mc.m(L['vex_vsy'] + i, y)
+            mc.m(L['vex_vsyh'] + i, y >> 8)
+        ln0 = mc.g(L['ovx_ln'])
+        mc.call('vex_clip_line', y=0, x=1)
+        added = mc.g(L['ovx_ln']) - ln0
         got = None
         if added:
-            got = [[s16(mc.g(L['vsxl'] + s) | mc.g(L['vsxh'] + s) << 8), mc.g(L['vsy'] + s)] for s in (lv0, lv1)]
+            got = [[s16(mc.g(L['vex_vsxl'] + s) | mc.g(L['vex_vsxh'] + s) << 8), mc.g(L['vex_vsy'] + s)] for s in (lv0, lv1)]
         want = clip(p0, p1)
         errs = []
         if added not in (0, 1):

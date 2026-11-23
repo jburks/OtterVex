@@ -12,13 +12,13 @@ def check(mc, res, cases, label):
     front = edges = 0
     for k, (xs, ys) in enumerate(cases):
         if k % 20 == 0:                              # alternate buffers
-            mc.m(L['draw_base'], mc.g(L['draw_base']) ^ 0xA0)
-            mc.call('begin_frame')
+            mc.m(L['vex_draw_base'], mc.g(L['vex_draw_base']) ^ 0xA0)
+            mc.call('vex_begin_frame')
         color = 0x11 * (1 + k % 15)
         mc.set_triangle(xs, ys, color)
-        ln0 = mc.g(L['ln'])
-        mc.call('draw_triangle_wire')
-        added = mc.g(L['ln']) - ln0
+        ln0 = mc.g(L['ovx_ln'])
+        mc.call('vex_draw_triangle_wire')
+        added = mc.g(L['ovx_ln']) - ln0
         errs = []
         if front_facing(xs, ys):
             front += 1
@@ -27,7 +27,7 @@ def check(mc, res, cases, label):
                 c = clip((xs[a], ys[a]), (xs[b], ys[b]))
                 if c is not None:
                     (x0, y0), (x1, y1) = c
-                    want.append(line_record(x0, y0, x1, y1, mc.g(L['draw_base']), color, L['plot_end']))
+                    want.append(line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end']))
             edges += len(want)
             if added != len(want):
                 errs.append(f'{added} lines added, want {len(want)}')

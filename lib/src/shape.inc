@@ -1,31 +1,31 @@
-; draw_shape: 2D vector shapes (vertex list plus path), rotated, scaled and
+; vex_draw_shape: 2D vector shapes (vertex list plus path), rotated, scaled and
 ; clipped.
 
 ; VCHECK: with A = the vertex's screen y high byte and X = its index, set
-; von,x to 1 if the vertex is in the target (0 <= x <= tgt_maxx, 0 <= y <= tgt_maxy),
+; von,x to 1 if the vertex is in the target (0 <= x <= ovx_tgt_maxx, 0 <= y <= ovx_tgt_maxy),
 ; else 0. Skipped when the whole shape is known to be on screen.
 .macro VCHECK
         .local on, off, setv, vdone
-        bit inside
+        bit ovx_inside
         bmi vdone
         ora #0
         bne off
-        lda tgt_maxy
-        cmp vsy,x
+        lda ovx_tgt_maxy
+        cmp vex_vsy,x
         bcc off
-        lda vsxh,x
+        lda vex_vsxh,x
         bne off
-        lda tgt_maxx
-        cmp vsxl,x
+        lda ovx_tgt_maxx
+        cmp vex_vsxl,x
         bcc off
 on:     lda #1
         bra setv
 off:    lda #0
-setv:   sta von,x
+setv:   sta vex_von,x
 vdone:
 .endmacro
 
-; draw_shape: render the shape at shp, rotated by sang, scaled by sscale,
+; vex_draw_shape: render the shape at shp, rotated by sang, scaled by sscale,
 ; centred at scx,scy, in scolor. Lines with an off-screen end are clipped; a
 ; shape whose bounding circle is entirely off screen is skipped outright, and
 ; one entirely on screen skips the per-vertex on-screen checks.
@@ -36,276 +36,276 @@ vdone:
 ;   .word x,y ...               n signed 16-bit vertex pairs, 127 units = 127 px at
 ;                               scale 127 (keep within -127..127)
 ;   .byte op ...                $80|i = move to vertex i, i = draw to vertex i, $FF = end
-.proc draw_shape
+.proc vex_draw_shape
         ldy #1                  ; screen radius bound: (r * scale) >> 7, +2 covers
-        lda (shp),y             ; the transform's rounding
-        ldy sscale
-        jsr smul7
+        lda (vex_shp),y             ; the transform's rounding
+        ldy vex_sscale
+        jsr vex_smul7
         clc
         adc #2
-        sta srad
+        sta ovx_srad
         sec                     ; bounding box of the circle
-        lda scx
-        sbc srad
-        sta bxl
-        lda scx+1
+        lda vex_scx
+        sbc ovx_srad
+        sta ovx_bxl
+        lda vex_scx+1
         sbc #0
-        sta bxl+1
+        sta ovx_bxl+1
         clc
-        lda scx
-        adc srad
-        sta bxr
-        lda scx+1
+        lda vex_scx
+        adc ovx_srad
+        sta ovx_bxr
+        lda vex_scx+1
         adc #0
-        sta bxr+1
+        sta ovx_bxr+1
         sec
-        lda scy
-        sbc srad
-        sta byt
-        lda scy+1
+        lda vex_scy
+        sbc ovx_srad
+        sta ovx_byt
+        lda vex_scy+1
         sbc #0
-        sta byt+1
+        sta ovx_byt+1
         clc
-        lda scy
-        adc srad
-        sta byb
-        lda scy+1
+        lda vex_scy
+        adc ovx_srad
+        sta ovx_byb
+        lda vex_scy+1
         adc #0
-        sta byb+1
+        sta ovx_byb+1
 
-        lda bxr+1               ; entirely off screen?
+        lda ovx_bxr+1               ; entirely off screen?
         bmi culled              ; right < 0
-        lda byb+1
+        lda ovx_byb+1
         bmi culled              ; bottom < 0
-        lda tgt_maxx
-        cmp bxl
+        lda ovx_tgt_maxx
+        cmp ovx_bxl
         lda #0
-        sbc bxl+1
-        bmi culled              ; left > tgt_maxx
-        lda tgt_maxy
-        cmp byt
+        sbc ovx_bxl+1
+        bmi culled              ; left > ovx_tgt_maxx
+        lda ovx_tgt_maxy
+        cmp ovx_byt
         lda #0
-        sbc byt+1
-        bpl visible             ; top <= tgt_maxy
+        sbc ovx_byt+1
+        bpl visible             ; top <= ovx_tgt_maxy
 culled: rts
 
 visible:
-        stz inside              ; entirely on screen?
-        lda bxl+1
-        ora byt+1
+        stz ovx_inside              ; entirely on screen?
+        lda ovx_bxl+1
+        ora ovx_byt+1
         bmi partial             ; left or top < 0
-        lda tgt_maxx
-        cmp bxr
+        lda ovx_tgt_maxx
+        cmp ovx_bxr
         lda #0
-        sbc bxr+1
-        bmi partial             ; right > tgt_maxx
-        lda tgt_maxy
-        cmp byb
+        sbc ovx_bxr+1
+        bmi partial             ; right > ovx_tgt_maxx
+        lda ovx_tgt_maxy
+        cmp ovx_byb
         lda #0
-        sbc byb+1
-        bmi partial             ; bottom > tgt_maxy
+        sbc ovx_byb+1
+        bmi partial             ; bottom > ovx_tgt_maxy
         lda #$80
-        sta inside
+        sta ovx_inside
 partial:
-        lda scolor
-        sta lcolor
+        lda vex_scolor
+        sta vex_lcolor
 
         ; Matrix = scale * (cos, sin) >> 6 as 16-bit values, so that each
         ; transformed coordinate is the multiplier result >> 8 (its middle bytes).
-        lda sang
+        lda vex_sang
         clc
         adc #64
         tax
-        lda sintab,x
-        ldy sscale
-        jsr smul8
-        jsr shr6
-        sta mat_a
-        stx mat_a+1
-        ldx sang
-        lda sintab,x
-        ldy sscale
-        jsr smul8
-        jsr shr6
-        sta mat_b
-        stx mat_b+1
+        lda vex_sintab,x
+        ldy vex_sscale
+        jsr vex_smul8
+        jsr vex_shr6
+        sta ovx_mat_a
+        stx ovx_mat_a+1
+        ldx vex_sang
+        lda vex_sintab,x
+        ldy vex_sscale
+        jsr vex_smul8
+        jsr vex_shr6
+        sta ovx_mat_b
+        stx ovx_mat_b+1
         sec                     ; -b, so both coordinates are sums of products
         lda #0
-        sbc mat_b
-        sta mat_nb
+        sbc ovx_mat_b
+        sta ovx_mat_nb
         lda #0
-        sbc mat_b+1
-        sta mat_nb+1
+        sbc ovx_mat_b+1
+        sta ovx_mat_nb+1
 
         ; Transform: x' = (vx*a + vy*(-b)) >> 8, y' = (vx*b + vy*a) >> 8. Even
         ; vertices compute x' then y' and leave b in the cache's high half; odd
         ; vertices compute y' then x', starting from that b and leaving a. Either
         ; way the next vertex starts with the matrix value already in place.
-        jsr mult_begin
+        jsr vex_mult_begin
         ldy #0
-        lda (shp),y
-        sta nverts
-        lda mat_a               ; vertex 0 is even: start with a
+        lda (vex_shp),y
+        sta ovx_nverts
+        lda ovx_mat_a               ; vertex 0 is even: start with a
         sta FX_CACHE_H
-        lda mat_a+1
+        lda ovx_mat_a+1
         sta FX_CACHE_U
         ldy #2                  ; Y = offset of the vertex's x, X = vertex index
         ldx #0
 
 veven:  bit FX_ACCUM_RESET
-        lda (shp),y             ; [vx, a]
+        lda (vex_shp),y             ; [vx, a]
         sta FX_CACHE_L
         iny
-        lda (shp),y
+        lda (vex_shp),y
         sta FX_CACHE_M
         iny
         bit FX_ACCUM            ; accumulator = vx*a
-        lda (shp),y             ; [vy, -b]
+        lda (vex_shp),y             ; [vy, -b]
         sta FX_CACHE_L
         iny
-        lda (shp),y
+        lda (vex_shp),y
         sta FX_CACHE_M
-        lda mat_nb
+        lda ovx_mat_nb
         sta FX_CACHE_H
-        lda mat_nb+1
+        lda ovx_mat_nb+1
         sta FX_CACHE_U
         stz VERA_DATA0          ; SCRATCH = vx*a - vy*b
         lda #<(SCRATCH + 1)
         sta VERA_ADDR_L         ; re-latch ADDR1 after the write
         lda VERA_DATA1
         clc
-        adc scx
-        sta vsxl,x
+        adc vex_scx
+        sta vex_vsxl,x
         lda VERA_DATA1
-        adc scx+1
-        sta vsxh,x
+        adc vex_scx+1
+        sta vex_vsxh,x
         bit FX_ACCUM_RESET
-        lda mat_a               ; [vy, a]
+        lda ovx_mat_a               ; [vy, a]
         sta FX_CACHE_H
-        lda mat_a+1
+        lda ovx_mat_a+1
         sta FX_CACHE_U
         bit FX_ACCUM            ; accumulator = vy*a
         dey
         dey
         dey
-        lda (shp),y             ; [vx, b]
+        lda (vex_shp),y             ; [vx, b]
         sta FX_CACHE_L
         iny
-        lda (shp),y
+        lda (vex_shp),y
         sta FX_CACHE_M
-        lda mat_b
+        lda ovx_mat_b
         sta FX_CACHE_H
-        lda mat_b+1
+        lda ovx_mat_b+1
         sta FX_CACHE_U
         stz VERA_DATA0          ; SCRATCH = vy*a + vx*b
         lda #<(SCRATCH + 1)
         sta VERA_ADDR_L
         lda VERA_DATA1
         clc
-        adc scy
-        sta vsy,x
+        adc vex_scy
+        sta vex_vsy,x
         lda VERA_DATA1
-        adc scy+1
-        sta vsyh,x
+        adc vex_scy+1
+        sta vex_vsyh,x
         VCHECK
         iny                     ; next vertex's x
         iny
         iny
         inx
-        cpx nverts
+        cpx ovx_nverts
         bne :+
         jmp vend
 
 :       bit FX_ACCUM_RESET
-        lda (shp),y             ; [vx, b]
+        lda (vex_shp),y             ; [vx, b]
         sta FX_CACHE_L
         iny
-        lda (shp),y
+        lda (vex_shp),y
         sta FX_CACHE_M
         iny
         bit FX_ACCUM            ; accumulator = vx*b
-        lda (shp),y             ; [vy, a]
+        lda (vex_shp),y             ; [vy, a]
         sta FX_CACHE_L
         iny
-        lda (shp),y
+        lda (vex_shp),y
         sta FX_CACHE_M
-        lda mat_a
+        lda ovx_mat_a
         sta FX_CACHE_H
-        lda mat_a+1
+        lda ovx_mat_a+1
         sta FX_CACHE_U
         stz VERA_DATA0          ; SCRATCH = vx*b + vy*a
         lda #<(SCRATCH + 1)
         sta VERA_ADDR_L
         lda VERA_DATA1
         clc
-        adc scy
-        sta vsy,x
+        adc vex_scy
+        sta vex_vsy,x
         lda VERA_DATA1
-        adc scy+1
-        sta yh
+        adc vex_scy+1
+        sta ovx_yh
         bit FX_ACCUM_RESET
-        lda mat_nb              ; [vy, -b]
+        lda ovx_mat_nb              ; [vy, -b]
         sta FX_CACHE_H
-        lda mat_nb+1
+        lda ovx_mat_nb+1
         sta FX_CACHE_U
         bit FX_ACCUM            ; accumulator = -vy*b
         dey
         dey
         dey
-        lda (shp),y             ; [vx, a]
+        lda (vex_shp),y             ; [vx, a]
         sta FX_CACHE_L
         iny
-        lda (shp),y
+        lda (vex_shp),y
         sta FX_CACHE_M
-        lda mat_a
+        lda ovx_mat_a
         sta FX_CACHE_H
-        lda mat_a+1
+        lda ovx_mat_a+1
         sta FX_CACHE_U
         stz VERA_DATA0          ; SCRATCH = vx*a - vy*b
         lda #<(SCRATCH + 1)
         sta VERA_ADDR_L
         lda VERA_DATA1
         clc
-        adc scx
-        sta vsxl,x
+        adc vex_scx
+        sta vex_vsxl,x
         lda VERA_DATA1
-        adc scx+1
-        sta vsxh,x
-        lda yh
-        sta vsyh,x
+        adc vex_scx+1
+        sta vex_vsxh,x
+        lda ovx_yh
+        sta vex_vsyh,x
         VCHECK
         iny
         iny
         iny
         inx
-        cpx nverts
+        cpx ovx_nverts
         beq vend
         jmp veven
-vend:   sty spos
+vend:   sty ovx_spos
 
         ; walk the path, adding lines to the list
-ploop:  ldy spos
-        lda (shp),y
+ploop:  ldy ovx_spos
+        lda (vex_shp),y
         iny
-        sty spos
+        sty ovx_spos
         cmp #$FF
         beq done
         cmp #$80
         bcc draw
         and #$7F
-        sta cur
+        sta ovx_cur
         bra ploop
 draw:   tax
-        ldy cur
-        stx cur
-        bit inside
+        ldy ovx_cur
+        stx ovx_cur
+        bit ovx_inside
         bmi :+                  ; entirely on screen: every line is drawable
-        lda von,y
-        and von,x
+        lda vex_von,y
+        and vex_von,x
         bne :+
-        jsr clip_line           ; at least one end off screen
+        jsr vex_clip_line           ; at least one end off screen
         bra ploop
-:       jsr line_core
+:       jsr vex_line_core
         bra ploop
-done:   jmp lines_flush
+done:   jmp vex_lines_flush
 .endproc

@@ -20,19 +20,19 @@ def run():
               for _ in range(80)]
     for k, (x0, y0, x1, y1) in enumerate(cases):
         if k % 40 == 0:
-            mc.call('begin_frame')
+            mc.call('vex_begin_frame')
         if k % 40 == 20:                             # switch buffers
-            mc.m(L['draw_base'], mc.g(L['draw_base']) ^ 0xA0)
-            mc.call('begin_frame')
-        mc.set16('lx0', x0)
-        mc.set16('lx1', x1)
-        mc.m(L['ly0'], y0)
-        mc.m(L['ly1'], y1)
+            mc.m(L['vex_draw_base'], mc.g(L['vex_draw_base']) ^ 0xA0)
+            mc.call('vex_begin_frame')
+        mc.set16('vex_lx0', x0)
+        mc.set16('vex_lx1', x1)
+        mc.m(L['vex_ly0'], y0)
+        mc.m(L['vex_ly1'], y1)
         color = 0x11 * (1 + k % 15)
-        mc.m(L['lcolor'], color)
-        mc.call('draw_line')
-        got = mc.record(mc.g(L['ln']) - 1)
-        want = line_record(x0, y0, x1, y1, mc.g(L['draw_base']), color, L['plot_end'])
+        mc.m(L['vex_lcolor'], color)
+        mc.call('vex_draw_line')
+        got = mc.record(mc.g(L['ovx_ln']) - 1)
+        want = line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end'])
         if got != want:
             res.fail((x0, y0, x1, y1), [f'{f}: got {got[f]} want {want[f]}' for f in got if got[f] != want[f]])
     return res.report(f'{len(cases)} lines')

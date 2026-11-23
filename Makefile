@@ -32,7 +32,7 @@ TEAPOT_SRC = $(DEMOS)/asm/teapot.s $(BUILD)/teapot.inc $(DEMO_DEPS)
 # Every program also gets a listing (.lst), VICE-format labels (.sym, including
 # local labels), a linker map (.map) and cc65 debug info (.dbg: source lines,
 # symbols and segments, for source-level debuggers), named after it.
-CLFLAGS  = -t cx16 -C cx16-asm.cfg -u __EXEHDR__ -g --asm-include-dir $(LIB)/inc --asm-include-dir $(DEMOS)/asm --asm-include-dir $(BUILD)
+CLFLAGS  = -t cx16 -C $(LIB)/cx16-ottervex-asm.cfg -u __EXEHDR__ -g --asm-include-dir $(LIB)/inc --asm-include-dir $(DEMOS)/asm --asm-include-dir $(BUILD)
 OUTFILES = -l $(basename $@).lst -Ln $(basename $@).sym -m $(basename $@).map \
            -Wl --dbgfile,$(basename $@).dbg
 
@@ -46,7 +46,7 @@ $(BUILD):
 # ottervex.o, the library proper (the whole of lib/src assembled as one unit; only the
 # vex_ names listed in lib/src/exports.inc leave it), and ottervex_c.o, the wrappers C
 # calls (lib/c), which the linker pulls in only for C programs. The library's zero page
-# is the EXTZP segment: cx16-asm.cfg and lib/c/cx16-ottervex.cfg both map it to $A9-$FF.
+# is the EXTZP segment: cx16-asm.cfg, lib/cx16-ottervex-asm.cfg and lib/c/cx16-ottervex.cfg all map it to $A9-$FF.
 #
 # Build-time settings (SCREEN_W, SCREEN_H, ERASE_MODE) can be given as
 # "make VEX_DEFINES='SCREEN_W=160'"; programs then define VEX_SCREEN_W and VEX_SCREEN_H

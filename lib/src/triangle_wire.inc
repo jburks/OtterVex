@@ -1,37 +1,37 @@
-; Wireframe triangles: draw_triangle_wire.
+; Wireframe triangles: vex_draw_triangle_wire.
 
-; draw_triangle_wire: draw the edges of the triangle tx/ty+0, +1, +2 (16-bit,
+; vex_draw_triangle_wire: draw the edges of the triangle tx/ty+0, +1, +2 (16-bit,
 ; within +/-1023) in tcolor, if it is front-facing (counter-clockwise on screen),
-; the same rule as draw_triangle. Edges are clipped to the screen as needed. The
+; the same rule as vex_draw_triangle. Edges are clipped to the screen as needed. The
 ; edges are added to the line list together and erased with it.
-.proc draw_triangle_wire
-        jsr tri_front
+.proc vex_draw_triangle_wire
+        jsr ovx_tri_front
         bcc done
         ldx #2                  ; the vertices, and whether each is on screen
-:       lda tx,x
-        sta vsxl+TV0,x
-        lda txh,x
-        sta vsxh+TV0,x
-        lda ty,x
-        sta vsy+TV0,x
-        lda tyh,x
-        sta vsyh+TV0,x
-        stz von+TV0,x
-        lda tyh,x
+:       lda vex_tx,x
+        sta vex_vsxl+TV0,x
+        lda vex_txh,x
+        sta vex_vsxh+TV0,x
+        lda vex_ty,x
+        sta vex_vsy+TV0,x
+        lda vex_tyh,x
+        sta vex_vsyh+TV0,x
+        stz vex_von+TV0,x
+        lda vex_tyh,x
         bne :+
-        lda tgt_maxy
-        cmp ty,x
+        lda ovx_tgt_maxy
+        cmp vex_ty,x
         bcc :+
-        lda txh,x
+        lda vex_txh,x
         bne :+
-        lda tgt_maxx
-        cmp tx,x
+        lda ovx_tgt_maxx
+        cmp vex_tx,x
         bcc :+
-        inc von+TV0,x
+        inc vex_von+TV0,x
 :       dex
         bpl :--
-        lda tcolor
-        sta lcolor
+        lda vex_tcolor
+        sta vex_lcolor
         ldy #TV0                ; edges 0-1, 1-2, 2-0
         ldx #TV0 + 1
         jsr edge
@@ -41,12 +41,12 @@
         ldy #TV0 + 2
         ldx #TV0
         jsr edge
-        jmp lines_flush
+        jmp vex_lines_flush
 done:   rts
 
-edge:   lda von,y               ; both ends on screen: no clipping needed
-        and von,x
+edge:   lda vex_von,y               ; both ends on screen: no clipping needed
+        and vex_von,x
         beq :+
-        jmp line_core
-:       jmp clip_line
+        jmp vex_line_core
+:       jmp vex_clip_line
 .endproc

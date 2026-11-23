@@ -87,65 +87,65 @@ class Env:
     # --- targets ---
     def aim(self, n, addr):
         mc = self.mc
-        mc.m(self.L['spr_addr'], addr)
-        mc.m(self.L['spr_addr'] + 1, addr >> 8)
-        mc.m(self.L['spr_addr'] + 2, addr >> 16)
-        mc.m(self.L['spr_size'], n)
-        mc.call('target_sprite')
+        mc.m(self.L['vex_spr_addr'], addr)
+        mc.m(self.L['vex_spr_addr'] + 1, addr >> 8)
+        mc.m(self.L['vex_spr_addr'] + 2, addr >> 16)
+        mc.m(self.L['vex_spr_size'], n)
+        mc.call('vex_target_sprite')
 
     def zero_around(self, addr):
         """Zero the 150 pages containing addr's neighbourhood; returns the first page."""
         page = min((addr >> 8) - 1, 0xFF)
-        keep = self.mc.g(self.L['draw_base'])
-        self.mc.m(self.L['draw_base'], page)
-        self.mc.call('clear_buffer')
-        self.mc.m(self.L['draw_base'], keep)
+        keep = self.mc.g(self.L['vex_draw_base'])
+        self.mc.m(self.L['vex_draw_base'], page)
+        self.mc.call('vex_clear_buffer')
+        self.mc.m(self.L['vex_draw_base'], keep)
         return page
 
     def fresh_screen(self):
-        self.mc.m(self.L['draw_base'], 0)       # draw into buffer 0, so the sprites can sit in buffer 1's VRAM
-        self.mc.call('begin_frame')
+        self.mc.m(self.L['vex_draw_base'], 0)       # draw into buffer 0, so the sprites can sit in buffer 1's VRAM
+        self.mc.call('vex_begin_frame')
 
     # --- drawing ---
     def line(self, x0, y0, x1, y1, color):
         mc, L = self.mc, self.L
-        mc.set16('lx0', x0)
-        mc.set16('lx1', x1)
-        mc.m(L['ly0'], y0)
-        mc.m(L['ly1'], y1)
-        mc.m(L['lcolor'], color)
-        mc.call('draw_line')
+        mc.set16('vex_lx0', x0)
+        mc.set16('vex_lx1', x1)
+        mc.m(L['vex_ly0'], y0)
+        mc.m(L['vex_ly1'], y1)
+        mc.m(L['vex_lcolor'], color)
+        mc.call('vex_draw_line')
 
     def slots(self, lines):
         mc, L = self.mc, self.L
         for i, (x0, y0, x1, y1) in enumerate(lines):
             for slot, (x, y) in ((2 * i, (x0, y0)), (2 * i + 1, (x1, y1))):
-                mc.m(L['vsxl'] + slot, x)
-                mc.m(L['vsxh'] + slot, x >> 8)
-                mc.m(L['vsy'] + slot, y)
-                mc.m(L['vsyh'] + slot, y >> 8)
+                mc.m(L['vex_vsxl'] + slot, x)
+                mc.m(L['vex_vsxh'] + slot, x >> 8)
+                mc.m(L['vex_vsy'] + slot, y)
+                mc.m(L['vex_vsyh'] + slot, y >> 8)
 
     def batch(self, lines, color):
         """Several lines (both ends in the target) through line_core, flushed once."""
         mc = self.mc
         self.slots(lines)
-        mc.call('mult_begin')
-        mc.m(self.L['lcolor'], color)
+        mc.call('vex_mult_begin')
+        mc.m(self.L['vex_lcolor'], color)
         for i in range(len(lines)):
-            mc.call('line_core', x=2 * i + 1, y=2 * i)
-        mc.call('lines_flush')
+            mc.call('vex_line_core', x=2 * i + 1, y=2 * i)
+        mc.call('vex_lines_flush')
 
     def clipped(self, x0, y0, x1, y1, color):
         mc = self.mc
         self.slots([(x0, y0, x1, y1)])
-        mc.call('mult_begin')
-        mc.m(self.L['lcolor'], color)
-        mc.call('clip_line', x=1, y=0)
-        mc.call('lines_flush')
+        mc.call('vex_mult_begin')
+        mc.m(self.L['vex_lcolor'], color)
+        mc.call('vex_clip_line', x=1, y=0)
+        mc.call('vex_lines_flush')
 
     def triangle(self, xs, ys, color, wire=False):
         self.mc.set_triangle(xs, ys, color)
-        self.mc.call('draw_triangle_wire' if wire else 'draw_triangle')
+        self.mc.call('vex_draw_triangle_wire' if wire else 'vex_draw_triangle')
 
 
 def bytes_of(pixels):
@@ -181,14 +181,14 @@ def run():
                 env.fresh_screen()
                 env.aim(n, addr)
                 if erase_sprite:
-                    mc.call('clear_target')
+                    mc.call('vex_clear_target')
 
             def check(what, want):
                 """The sprite holds exactly `want`, the screen is still blank, and no byte
                 outside the image changed."""
                 nonlocal checks
                 checks += 1
-                mc.call('target_screen')
+                mc.call('vex_target_screen')
                 errs = []
                 got = env.image(addr, n)
                 if got != want:
@@ -251,9 +251,9 @@ def run():
             for xs, ys in tris:
                 model = triangle_pixels(xs, ys)
                 begin()
-                tn0 = mc.g(L['tn'])
+                tn0 = mc.g(L['ovx_tri_tn'])
                 env.triangle(xs, ys, 0x55)
-                if mc.g(L['tn']) != tn0:
+                if mc.g(L['ovx_tri_tn']) != tn0:
                     res.fail((tag, 'triangle', xs, ys), ['a sprite triangle was recorded for erasing'])
                 check(('triangle', xs, ys), {p: 5 for p in model} if model else {})
                 want = on_screen(lambda: env.triangle(xs, ys, 0x99, wire=True))
@@ -263,13 +263,13 @@ def run():
 
             # --- shapes ---
             def shape(cx, cy, ang, sc):
-                mc.set16('shp', L['shape_ship'])
-                mc.set16('scx', cx)
-                mc.set16('scy', cy)
-                mc.m(L['sang'], ang)
-                mc.m(L['sscale'], sc)
-                mc.m(L['scolor'], 0xBB)
-                mc.call('draw_shape')
+                mc.set16('vex_shp', L['shape_ship'])
+                mc.set16('vex_scx', cx)
+                mc.set16('vex_scy', cy)
+                mc.m(L['vex_sang'], ang)
+                mc.m(L['vex_sscale'], sc)
+                mc.m(L['vex_scolor'], 0xBB)
+                mc.call('vex_draw_shape')
             for k in range(6):
                 ang, sc = rng.randrange(256), rng.randrange(40, 100) * n // 128
                 want = on_screen(lambda: shape(n // 2, n // 2, ang, sc))
@@ -281,7 +281,7 @@ def run():
             check(('shape outside',), {})
             begin()
             shape(n - 3, n - 3, 17, 127)                          # half outside: only the image is written
-            mc.call('target_screen')
+            mc.call('vex_target_screen')
             got = env.image(addr, n)
             checks += 1
             if not got or env.count_nonzero(page) != bytes_of(got):
@@ -290,48 +290,48 @@ def run():
             # --- projection is centred on the sprite ---
             begin()
             for x, y, z in [(0, 0, 32), (10, -20, 100), (-300, 250, 700), (100, 100, 1023)]:
-                mc.set16('px3', x)
-                mc.set16('py3', y)
-                mc.set16('pz3', z)
-                mc.call('mult_begin')
-                mc.call('project')
-                got = (common.s16(mc.g(L['prx']) | mc.g(L['prx'] + 1) << 8),
-                       common.s16(mc.g(L['pry']) | mc.g(L['pry'] + 1) << 8))
+                mc.set16('vex_px3', x)
+                mc.set16('vex_py3', y)
+                mc.set16('vex_pz3', z)
+                mc.call('vex_mult_begin')
+                mc.call('vex_project')
+                got = (common.s16(mc.g(L['vex_prx']) | mc.g(L['vex_prx'] + 1) << 8),
+                       common.s16(mc.g(L['vex_pry']) | mc.g(L['vex_pry'] + 1) << 8))
                 m = common.project(x, y, z)
                 want = (m[0] - common.W // 2 + n // 2, m[1] - common.H // 2 + n // 2)
                 checks += 1
                 if got != want:
-                    res.fail((tag, 'project', x, y, z), [f'got {got}, want {want}'])
-            mc.call('target_screen')
+                    res.fail((tag, 'vex_project', x, y, z), [f'got {got}, want {want}'])
+            mc.call('vex_target_screen')
 
             # --- clear_target blanks exactly the image ---
             begin()
             for y in range(0, n, 3):
                 env.line(0, y, n - 1, y, 0xFF)
-            mc.call('lines_flush')
-            mc.call('clear_target')
+            mc.call('vex_lines_flush')
+            mc.call('vex_clear_target')
             check(('clear',), {})
 
             # --- the screen is untouched and its list carries on ---
             env.zero_around(addr)
             env.fresh_screen()
-            mc.m(L['erase_mode'], 0)                                # erase by replay
-            mc.call('begin_frame')
+            mc.m(L['vex_erase_mode'], 0)                                # erase by replay
+            mc.call('vex_begin_frame')
             env.line(5, 5, 50, 20, 0x22)                            # screen line 1 (pending, not flushed)
             env.aim(n, addr)
             env.line(1, 1, n - 2, n - 2, 0x33)                      # into the sprite
-            mc.call('target_screen')
+            mc.call('vex_target_screen')
             env.line(10, 100, 90, 130, 0x44)                        # screen line 2
-            mc.call('end_frame')
+            mc.call('vex_end_frame')
             checks += 1
             if (env.screen_pixel(5, 5), env.screen_pixel(10, 100), env.screen_pixel(1, 1)) != (2, 4, 0):
                 res.fail((tag, 'screen lines'), ['screen lines missing, or the sprite line reached the screen'])
             if env.image(addr, n).get((1, 1)) != 3:
                 res.fail((tag, 'sprite line'), ['the line drawn into the sprite is missing'])
-            mc.call('begin_frame')                                  # replay: erases both screen lines
+            mc.call('vex_begin_frame')                                  # replay: erases both screen lines
             checks += 1
             if mc.nonzero_in_buffer():
                 res.fail((tag, 'erase after sprite'), ['screen lines not erased after drawing a sprite mid-frame'])
-            mc.m(L['erase_mode'], 1)
-            mc.call('begin_frame')
+            mc.m(L['vex_erase_mode'], 1)
+            mc.call('vex_begin_frame')
     return res.report(f'{checks} drawings checked on 32x32 and 64x64 sprites at {sum(len(a) for _, a in targets)} addresses')

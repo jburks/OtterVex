@@ -96,9 +96,9 @@ def run():
     total = crossing = 0
     for k, (kind, pts, faces) in enumerate(cases):
         edges = [] if kind == 'no edges' else edge_list(faces)
-        mc.call('begin_frame')
+        mc.call('vex_begin_frame')
         for i, (x, y, z) in enumerate(pts):
-            for name, v in (('strip_x', x), ('strip_y', y), ('strip_z', z)):
+            for name, v in (('vex_strip_x', x), ('vex_strip_y', y), ('vex_strip_z', z)):
                 mc.m(L[name] + i, v)
                 mc.m(L[name + 'h'] + i, v >> 8)
         for i, tri in enumerate(faces):
@@ -108,14 +108,14 @@ def run():
             for j, v in enumerate(e):
                 mc.m(EDGES + 4 * i + j, v)
         color = 0x11 * (1 + k % 15)
-        mc.m(L['mesh_nv'], len(pts))
-        mc.m(L['mesh_nf'], len(faces))
-        mc.set16('mesh_faces', FACES)
-        mc.set16('mesh_ne', len(edges))
-        mc.set16('mesh_edges', EDGES)
-        mc.m(L['mesh_color'], color)
-        ln0 = mc.g(L['ln'])
-        mc.call('draw_mesh_wire')
+        mc.m(L['vex_mesh_nv'], len(pts))
+        mc.m(L['vex_mesh_nf'], len(faces))
+        mc.set16('vex_mesh_faces', FACES)
+        mc.set16('vex_mesh_ne', len(edges))
+        mc.set16('vex_mesh_edges', EDGES)
+        mc.m(L['vex_mesh_color'], color)
+        ln0 = mc.g(L['ovx_ln'])
+        mc.call('vex_draw_mesh_wire')
 
         front, proj = projected(pts)
         facing = [facing3d(pts, front, proj, tri) for tri in faces]
@@ -126,10 +126,10 @@ def run():
                 c = clip(*ends) if ends else None
                 if c is not None:
                     (x0, y0), (x1, y1) = c
-                    want.append(line_record(x0, y0, x1, y1, mc.g(L['draw_base']), color, L['plot_end']))
+                    want.append(line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end']))
         total += len(want)
         crossing += any(front) and not all(front)
-        added = mc.g(L['ln']) - ln0
+        added = mc.g(L['ovx_ln']) - ln0
         errs = []
         if added != len(want):
             errs.append(f'{added} lines added, want {len(want)}')
