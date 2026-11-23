@@ -38,9 +38,19 @@ vdone:
 ;   .byte op ...                $80|i = move to vertex i, i = draw to vertex i, $FF = end
 .proc vex_draw_shape
         ldy #1                  ; screen radius bound: (r * scale) >> 7, +2 covers
-        lda (vex_shp),y             ; the transform's rounding
+        lda (vex_shp),y         ; the transform's rounding. r is unsigned (up to 180 for
+        pha                     ; a vertex at (127, 127)) but vex_smul7 is signed, so:
+        and #$7F                ; ((r & 127) * scale) >> 7, both operands >= 0,
         ldy vex_sscale
         jsr vex_smul7
+        sta ovx_srad
+        pla
+        bpl :+
+        lda ovx_srad            ; + (128 * scale) >> 7 = scale when r >= 128 (exact:
+        clc                     ; 128 * scale is a multiple of 128)
+        adc vex_sscale
+        sta ovx_srad
+:       lda ovx_srad            ; at most 126 + 127 + 2 = 255: fits a byte
         clc
         adc #2
         sta ovx_srad
@@ -281,14 +291,23 @@ veven:  bit FX_ACCUM_RESET
         cpx ovx_nverts
         beq vend
         jmp veven
-vend:   sty ovx_spos
+vend:   tya                     ; the path starts here: walk it through its own pointer,
+        clc                     ; advanced a page whenever the offset wraps, so a shape
+        adc vex_shp             ; may be longer than 256 bytes
+        sta ovx_mptr            ; (vex_draw_mesh_wire's pointer: free while drawing a shape)
+        lda vex_shp+1
+        adc #0
+        sta ovx_mptr+1
+        stz ovx_spos
 
         ; walk the path, adding lines to the list
 ploop:  ldy ovx_spos
-        lda (vex_shp),y
+        lda (ovx_mptr),y
         iny
         sty ovx_spos
-        cmp #$FF
+        bne :+
+        inc ovx_mptr+1          ; 256 path bytes done: the next page
+:       cmp #$FF
         beq done
         cmp #$80
         bcc draw

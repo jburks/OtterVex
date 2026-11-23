@@ -40,7 +40,8 @@ ovx_tgt_maxy:   .res 1
 ovx_pent:       .res 2              ; entry point into the unrolled pixel run
 ovx_trp:        .res 2              ; a triangle record
 ovx_pptr:       .res 2              ; project: entry in the projection table
-ovx_mptr:       .res 2              ; vex_draw_mesh_wire: the face or edge being done
+ovx_mptr:       .res 2              ; vex_draw_mesh_wire: the face or edge being done;
+                                    ; vex_draw_shape: the path
 
 vex_shp:        .res 2              ; vex_draw_shape parameters
 vex_scx:        .res 2              ; centre x (signed 16-bit)

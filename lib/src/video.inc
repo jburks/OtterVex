@@ -68,6 +68,24 @@ ovx_video_save_pal:   .res 32
 .endproc
 
 .proc vex_init_video
+        ; The library's state starts out as whatever was in memory: its zero page is BASIC's
+        ; ($A9-$EE), and BSS is not cleared. Establish it before anything reads it: the
+        ; screen as target (not a sprite, whose pending lines vex_target_screen would plot
+        ; from records never written), empty line and triangle lists, nothing to erase.
+        stz ovx_curbuf
+        stz ovx_ln
+        stz ovx_fl
+        stz ovx_tgt_scr_ln
+        stz ovx_tri_tn
+        stz ovx_buf_trk_on
+        ldx #2
+:       stz ovx_buf_needclear,x
+        dex
+        bpl :-
+        stz ovx_buf_lend
+        stz ovx_buf_lend+1
+        stz ovx_buf_tend
+        stz ovx_buf_tend+1
         lda #BUF1
         sta vex_draw_base           ; draw into BUF1 while BUF0 is shown
         jsr vex_clear_buffer
@@ -98,6 +116,9 @@ ovx_video_save_pal:   .res 32
         ora #$10
         sta VERA_DC_VIDEO
 
+        lda #DCSEL2             ; vex_clear_buffer left FX in 4-bit line mode, where a
+        sta VERA_CTRL           ; write through DATA0 is a nibble write: turn FX off
+        stz FX_CTRL             ; so the palette bytes are written whole
         jsr ovx_video_palette_addr
         ldx #0
 :       lda ovx_video_palette,x
@@ -106,8 +127,10 @@ ovx_video_save_pal:   .res 32
         cpx #32
         bne :-
 
-        lda #DCSEL2           ; vex_clear_buffer left FX in line mode
+        lda #DCSEL2             ; FX back to 4-bit line mode, for drawing
         sta VERA_CTRL
+        lda #FX_4BIT | FX_LINE
+        sta FX_CTRL
         jmp vex_target_screen       ; draw into the screen (vex_begin_frame does this too)
 .endproc
 

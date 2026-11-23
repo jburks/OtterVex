@@ -142,7 +142,7 @@ Draws a vertex list with a path, rotated, scaled and clipped, in one batch.
 **Shape data:**
 
 ```
-.byte n, r                          ; vertices (<= 32), bounding radius
+.byte n, r                          ; vertices (<= 32), bounding radius (0..255)
 .word x0, y0, x1, y1, ...           ; n signed 16-bit pairs, within -127..127
 .byte op, op, ...                   ; path
 .byte $FF                           ; end
@@ -154,6 +154,8 @@ a line to vertex `i`. Start with a move. Vertex values are in units where 127 =
 vertex from the origin**: the routine uses it to skip shapes that are entirely
 off screen, and to skip the per-vertex on-screen tests for shapes that are
 entirely on screen. A too-small `r` is a bug: the shape can be culled while still partly visible, or treated as entirely on screen and drawn without clipping near the edges.
+The radius is an unsigned byte: a vertex at `(127, 127)` needs 180. A shape may be
+any length (the path is not limited to 256 bytes).
 Write negative values as `-40 & $FFFF` because ca65's `.word` rejects negatives.
 
 ## Triangles
@@ -437,7 +439,7 @@ The library's **video routines** set up the display for a frame loop:
 | Routine | Does |
 |---|---|
 | `vex_save_state` | Remembers the video registers and palette. Call first. |
-| `vex_init_video` | Sets up the two 320x240 4bpp buffers at VRAM `$00000` and `$0A000`, a `VEX_SCREEN_W` x `VEX_SCREEN_H` window, the demos' 16-color palette ([Colors](concepts.md#colors)) and the screen as the render target. |
+| `vex_init_video` | Sets up the two 320x240 4bpp buffers at VRAM `$00000` and `$0A000`, a `VEX_SCREEN_W` x `VEX_SCREEN_H` window, the demos' 16-color palette ([Colors](concepts.md#colors)) and the screen as the render target, and puts the library's own state (target, line and triangle lists) in a known start state whatever memory held before. Call it before any other drawing routine. |
 | `vex_install_irq` | Chains a VSYNC handler to the KERNAL's that counts `vex_frames` (zero page). |
 | `vex_wait_vsync` | Sleeps the CPU (`WAI`) until the next VSYNC. Needs interrupts enabled. |
 | `vex_flip` | Shows the buffer just drawn and toggles `vex_draw_base`. |

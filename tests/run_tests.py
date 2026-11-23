@@ -10,7 +10,7 @@ import importlib
 import sys
 import time
 
-SUITES = ['test_interface', 'test_line_records', 'test_clip', 'test_shapes', 'test_triangles',
+SUITES = ['test_interface', 'test_init', 'test_line_records', 'test_clip', 'test_shapes', 'test_triangles',
           'test_wire_triangles', 'test_strips', 'test_project', 'test_strips3d',
           'test_mesh', 'test_transform', 'test_frame_erase', 'test_rect_erase', 'test_sprites', 'test_c', 'test_c_api', 'test_c_demos', 'test_sprite_demos']
 
