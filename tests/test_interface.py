@@ -9,7 +9,9 @@
   * a program that defines every generic name the library uses internally and used to
     publish (strip_n, lx0, tx, draw_line, t, ln ...) assembles and links with it;
   * the link-time check of the configuration fails when a program was assembled for a
-    different screen size.
+    different screen size;
+  * the documented C build works from an empty build folder ("make build/ottervex.lib",
+    then cl65 with -I build), with the default settings and with SCREEN_W=160 SCREEN_H=200.
 """
 import os
 import re
@@ -103,5 +105,20 @@ def run():
         if l2.returncode == 0 or 'different SCREEN_W' not in l2.stderr:
             res.fail('configuration', ['a program assembled for another SCREEN_W linked'])
 
+    # The documented C build, from empty build folders.
+    for defines in ('', 'SCREEN_W=160 SCREEN_H=200'):
+        with tempfile.TemporaryDirectory() as d:
+            mk = subprocess.run(['make', '-s', f'BUILD={d}', f'VEX_DEFINES={defines}', f'{d}/ottervex.lib'],
+                                cwd=PROJECT, capture_output=True, text=True)
+            if mk.returncode:
+                res.fail(f'C build ({defines or "default"})', [f'make: {mk.stderr.strip()[-300:]}'])
+                continue
+            cc = tool('cl65', '-t', 'cx16', '-C', os.path.join(PROJECT, 'lib', 'c', 'cx16-ottervex.cfg'), '-O',
+                      '-I', os.path.join(PROJECT, 'include'), '-I', d, '-o', os.path.join(d, 'MIN.PRG'),
+                      os.path.join(PROJECT, 'demos', 'c', 'minimal.c'), os.path.join(d, 'ottervex.lib'))
+            if cc.returncode:
+                res.fail(f'C build ({defines or "default"})', [f'cl65: {cc.stderr.strip()[-300:]}'])
+
     return res.report(f'{len(names)} exports, all vex_; {len(labels)} file-scope labels, all vex_ or ovx_; header matches; {len(GENERIC)} generic names '
-                      f'coexist; a wrong SCREEN_W is refused')
+                      f'coexist; a wrong SCREEN_W is refused; '
+                      f'the C build works from empty build folders (default, 160x200)')

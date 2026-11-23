@@ -42,6 +42,13 @@ all: $(BUILD)/ottervex.lib $(BUILD)/LINESC.PRG $(BUILD)/CMINIMAL.PRG $(BUILD)/CS
 $(BUILD):
 	mkdir -p $@
 
+# Serial builds only. cl65 writes a source's intermediate object next to the source
+# (demos/asm/main.o ...), and several programs are built from one source with different
+# defines (BENCH, BENCHREDRAW, GIF, VECDEMO from main.s; the C demos' TEST and BENCH
+# builds ...): in parallel they overwrite each other's object and some programs come out
+# wrong, without an error. The whole build takes well under a minute serially.
+.NOTPARALLEL:
+
 # The library, build/ottervex.lib, for assembly and C programs. It holds two objects:
 # ottervex.o, the library proper (the whole of lib/src assembled as one unit; only the
 # vex_ names listed in lib/src/exports.inc leave it), and ottervex_c.o, the wrappers C
@@ -53,18 +60,29 @@ $(BUILD):
 # the same (a mismatch is a link error), and the C header is generated to match.
 VEX_DEFINES ?=
 
-$(BUILD)/ottervex_config.h: $(LIB)/c/gen_config_h.py $(LIB)/src/vex_config.inc $(BUILD)/tables.inc | $(BUILD)
+# The settings the library was last built with: rewritten only when VEX_DEFINES changes,
+# so that changing them rebuilds the library, its C wrappers and the C header.
+DEFINES_STAMP = $(BUILD)/vex_defines.stamp
+$(DEFINES_STAMP): FORCE | $(BUILD)
+	@echo '$(VEX_DEFINES)' | cmp -s - $@ || echo '$(VEX_DEFINES)' > $@
+FORCE:
+
+$(BUILD)/ottervex_config.h: $(LIB)/c/gen_config_h.py $(LIB)/src/vex_config.inc $(BUILD)/tables.inc $(DEFINES_STAMP) | $(BUILD)
 	$(PYTHON) $< $@ $(LIB)/src/vex_config.inc $(BUILD)/tables.inc $(VEX_DEFINES)
 
-$(BUILD)/ottervex.o: $(LIB)/src/ottervex.s $(LIB_SRC) | $(BUILD)
+$(BUILD)/ottervex.o: $(LIB)/src/ottervex.s $(LIB_SRC) $(DEFINES_STAMP) | $(BUILD)
 	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) $(foreach d,$(VEX_DEFINES),-D $(d)) -l $(BUILD)/ottervex.lst -o $@ $<
 
-$(BUILD)/ottervex_c.o: $(LIB)/c/ottervex_c.s $(LIB)/inc/ottervex.inc $(LIB)/inc/vera.inc | $(BUILD)
-	$(CA65) -t cx16 -g -I $(LIB)/inc -l $(BUILD)/ottervex_c.lst -o $@ $<
+# The C wrappers include ottervex.inc, whose link-time check compares VEX_SCREEN_W and
+# VEX_SCREEN_H with the library's: give them the same settings (SCREEN_W=160 -> VEX_SCREEN_W=160).
+$(BUILD)/ottervex_c.o: $(LIB)/c/ottervex_c.s $(LIB)/inc/ottervex.inc $(LIB)/inc/vera.inc $(DEFINES_STAMP) | $(BUILD)
+	$(CA65) -t cx16 -g -I $(LIB)/inc $(foreach d,$(VEX_DEFINES),-D VEX_$(d)) -l $(BUILD)/ottervex_c.lst -o $@ $<
 
-$(BUILD)/ottervex.lib: $(BUILD)/ottervex.o $(BUILD)/ottervex_c.o
+# Building the library also generates the C header, so that "make build/ottervex.lib"
+# is all a C program needs (docs/c-guide.md).
+$(BUILD)/ottervex.lib: $(BUILD)/ottervex.o $(BUILD)/ottervex_c.o | $(BUILD)/ottervex_config.h
 	rm -f $@
-	$(AR65) a $@ $^
+	$(AR65) a $@ $(filter %.o,$^)
 
 CCFLAGS = -t cx16 -C $(LIB)/c/cx16-ottervex.cfg -O -I include -I $(BUILD) -g
 
@@ -343,4 +361,4 @@ clean:
 	rm -rf $(BUILD) tests/__pycache__
 
 .PHONY: all run-cube run-sphere run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
-        bench-icosa bench-teapot profile-xform profile-mesh profile-erase profile-sprites gif gif-sprites gif-strips gif-icosa gif-teapot gif-sphere test clean
+        bench-icosa bench-teapot profile-xform profile-mesh profile-erase profile-sprites gif gif-sprites gif-strips gif-icosa gif-teapot gif-sphere test clean FORCE
