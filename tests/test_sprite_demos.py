@@ -13,7 +13,8 @@ from common import Result
 from x16mcp import Emu, PROJECT
 
 SAMPLES = [(24, 40), (0, 0), (37, 14), (64, 64), (100, 20), (128, 200), (160, 8), (200, 100),
-           (230, 30), (250, 250), (16, 128), (90, 180)]
+           (230, 30), (250, 250), (16, 128), (90, 180),
+           (26, 128), (26, 0), (0, 26), (0, 38)]   # the sphere's furthest reach right, left, down, up
 FOCAL, CAMZ, CENTRE = 200, 200, 32
 
 

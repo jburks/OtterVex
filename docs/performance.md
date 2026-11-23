@@ -15,7 +15,7 @@ has not been tested.
 | `icosa.s` | perspective icosahedron crossing the near plane | ~66,000 (with `ERASE_AUTO`; ~80,000 with the full clear) | ~60 fps |
 | `teapot.s` | 129 vertices, 218 faces, 347 edges | ~260,000 (with `ERASE_RECT`; ~284,000 with the full clear) | ~29.6 fps (299 frames in 601 VSYNCs; 30 fps needs about 260,000 every frame) |
 | `cube.s` | filled cube, 6 strips, in a 64x64 sprite | ~42,000 (was ~52,000) | 60 fps |
-| `sphere.s` | filled checker sphere, 26 vertices, 48 triangles, in a sprite | ~108,000 (was ~160,000) | 60 fps (was ~30) |
+| `sphere.s` | filled checker sphere, radius 28, 26 vertices, 48 triangles, in a 64x64 sprite | ~113,000 (~108,000 at radius 24; was ~160,000) | 60 fps (was ~30) |
 
 Use these as rough scale for your own scenes. (Before `vex_transform` and the faster
 vertex projection the icosahedron took ~94,500 and the teapot ~446,000 cycles, 15 fps:

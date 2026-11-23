@@ -18,7 +18,7 @@ SPRITE_ATTR = $1FC08            ; Sprite 1; sprite 0 belongs to the mouse.
 SPRITE_SIZE = 64
 DISPLAY_W = 320
 DISPLAY_H = 240
-BALL_RADIUS = 24
+BALL_RADIUS = 28
 LEFT_WALL = BALL_RADIUS
 RIGHT_WALL = DISPLAY_W - 1 - BALL_RADIUS
 FLOOR_Y = DISPLAY_H - 1 - BALL_RADIUS - 32
@@ -454,11 +454,12 @@ bounce_y:
         .byte FLOOR_Y - (4*(FLOOR_Y-PEAK_Y)*T*(BOUNCE_PERIOD-T))/(BOUNCE_PERIOD*BOUNCE_PERIOD)
 .endrepeat
 
-; North pole, three eight-vertex latitude rings, then south pole; radius 24.
+; North pole, three eight-vertex latitude rings, then south pole; radius 28 (the largest
+; whose projection stays inside the 64x64 sprite at every rotation, allowing for rounding).
 ; The vertices: x, y, z
-.define VX_LIST 0, 17, 12, 0, -12, -17, -12, 0, 12, 24, 17, 0, -17, -24, -17, 0, 17, 17, 12, 0, -12, -17, -12, 0, 12, 0
-.define VY_LIST -24, -17, -17, -17, -17, -17, -17, -17, -17, 0, 0, 0, 0, 0, 0, 0, 0, 17, 17, 17, 17, 17, 17, 17, 17, 24
-.define VZ_LIST 0, 0, 12, 17, 12, 0, -12, -17, -12, 0, 17, 24, 17, 0, -17, -24, -17, 0, 12, 17, 12, 0, -12, -17, -12, 0
+.define VX_LIST 0, 20, 14, 0, -14, -20, -14, 0, 14, 28, 20, 0, -20, -28, -20, 0, 20, 20, 14, 0, -14, -20, -14, 0, 14, 0
+.define VY_LIST -28, -20, -20, -20, -20, -20, -20, -20, -20, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20, 20, 20, 20, 20, 20, 20, 28
+.define VZ_LIST 0, 0, 14, 20, 14, 0, -14, -20, -14, 0, 20, 28, 20, 0, -20, -28, -20, 0, 14, 20, 14, 0, -14, -20, -14, 0
 ; ... as vex_transform reads them: six arrays, x/y/z low bytes then high bytes
 xf_source:
         .lobytes VX_LIST
