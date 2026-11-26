@@ -21,98 +21,6 @@ vex_buf_rc_yend:    .res 1              ; and the row after the last
 vex_buf_rc_g0:      .res 1
 .segment "CODE"
 
-; vex_clear_buffer: zero the draw buffer with 32-bit FX cache writes.
-.proc vex_clear_buffer
-        lda #DCSEL6
-        sta VERA_CTRL
-        stz FX_CACHE_L
-        stz FX_CACHE_M
-        stz FX_CACHE_H
-        stz FX_CACHE_U
-        lda #DCSEL2
-        sta VERA_CTRL
-        stz FX_MULT             ; multiplier off, or cache writes store its result
-        lda #FX_CACHE_WRITE
-        sta FX_CTRL
-        stz VERA_CTRL
-        stz VERA_ADDR_L
-        lda vex_draw_base
-        sta VERA_ADDR_M
-        lda #INC_4
-        sta VERA_ADDR_H
-        ldy #2                  ; 2 * 150 * 32 writes * 4 bytes = 38400
-        lda #0                  ; mask 0: write all four cached bytes
-outer:  ldx #150
-inner:
-.repeat 32
-        sta VERA_DATA0
-.endrepeat
-        dex
-        bne inner
-        dey
-        bne outer
-
-        lda #DCSEL2             ; switch FX to 4-bit line drawing
-        sta VERA_CTRL
-        lda #FX_4BIT | FX_LINE
-        sta FX_CTRL
-        rts
-.endproc
-
-; vex_clear_visible: zero the visible SCREEN_W x SCREEN_H window of the draw
-; buffer with 32-bit FX cache writes, one row at a time (rows start 4-byte
-; aligned; the last write may clear up to 3 bytes beyond the window).
-VIS_WRITES = (SCREEN_W / 2 + 3) / 4     ; cache writes per row
-
-.proc vex_clear_visible
-        jsr vex_buf_clear_setup
-        ldx #0
-row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start, stepping 4 bytes
-        sta VERA_ADDR_L
-        lda vex_tab_rowhi,x
-        clc
-        adc vex_draw_base
-        sta VERA_ADDR_M
-        lda #0
-        rol a
-        ora #INC_4
-        sta VERA_ADDR_H
-        lda #0                  ; mask 0: write all four cached bytes
-.repeat ::VIS_WRITES
-        sta VERA_DATA0
-.endrepeat
-        inx
-        cpx #SCREEN_H
-        bne row
-        jmp vex_buf_clear_finish
-.endproc
-
-; vex_buf_clear_setup: FX cache of zeros, cache writes on (stores the cache, not a product)
-.proc vex_buf_clear_setup
-        lda #DCSEL6
-        sta VERA_CTRL
-        stz FX_CACHE_L
-        stz FX_CACHE_M
-        stz FX_CACHE_H
-        stz FX_CACHE_U
-        lda #DCSEL2
-        sta VERA_CTRL
-        stz FX_MULT             ; multiplier off, or cache writes store its result
-        lda #FX_CACHE_WRITE
-        sta FX_CTRL
-        stz VERA_CTRL
-        rts
-.endproc
-
-; vex_buf_clear_finish: switch FX back to 4-bit line drawing
-.proc vex_buf_clear_finish
-        lda #DCSEL2
-        sta VERA_CTRL
-        lda #FX_4BIT | FX_LINE
-        sta FX_CTRL
-        rts
-.endproc
-
 ; vex_buf_clear_rect: zero the rectangle that was drawn into this buffer last time (rc_*), from
 ; the cache-write group (8 pixels) holding its left edge to the one holding its right
 ; edge, in each of its rows. Each row enters a run of unrolled writes at the right place
@@ -148,7 +56,7 @@ row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start, stepping 4 by
         sta vex_buf_rc_ent+1
         lda vex_buf_rc_y0,x
         pha
-        jsr vex_buf_clear_setup
+        jsr vex_clear_setup
         plx                     ; X = the first row
 row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start + vex_buf_rc_off, stepping 4 bytes
         clc
@@ -166,7 +74,7 @@ row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start + vex_buf_rc_o
 next:   inx
         cpx vex_buf_rc_yend
         bne row
-        jmp vex_buf_clear_finish
+        jmp vex_clear_finish
 nothing:
         rts
 

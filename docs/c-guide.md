@@ -219,8 +219,10 @@ vex_sprite_set(1, image[shown], 64, x, y);  /* now show it */
   `int`; the filled triangle's vertices and a line's `y` are `unsigned char`. A line's
   `x` is an `int` because the screen may be wider than 255 if configured, but it
   must still be on screen.
-- **Memory.** The library takes about 8 KB of code and tables and 8 KB of buffers.
-  A C program has the rest of `$0801-$9EFF`, less the 2 KB C stack.
+- **Memory.** The linker takes only the parts of the library a program calls: about
+  15 KB for lines alone (8 KB of it the line module), about 27 KB for everything, buffers included (see the
+  [Reference](reference.md#memory)). A C program has the rest of `$0801-$9EFF`, less the
+  2 KB C stack.
 
 ## Configuration
 

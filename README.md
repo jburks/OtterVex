@@ -24,7 +24,7 @@ C, and the test suite.
 | `lib/inc/` | **What a program needs**: `ottervex.inc` (declarations of everything the library exports, and its constants) and `vera.inc` (VERA register equates, optional). |
 | `lib/cx16-ottervex-asm.cfg` | The linker configuration for assembly programs: cc65's `cx16-asm.cfg` with `RODATA`, `DATA` and `BSS` page-aligned, so the library's arrays and tables are. |
 | `lib/src/` | **The library's source**: one module per `<module>.s`, each assembled to its own object in `build/ottervex.lib` (`build/lib/<module>.o`); `vex.inc`, the header every module includes; and the module bodies below. |
-| `lib/c/` | The C interface: `ottervex_c.s` (wrappers, a client of the public interface), `cx16-ottervex.cfg` (linker configuration: upper zero page, page-aligned data), `gen_config_h.py`. |
+| `lib/c/` | The C interface: `c_<group>.s` (wrappers, a client of the public interface, one object per group; `c_common.inc` their shared header), `cx16-ottervex.cfg` (linker configuration: upper zero page, page-aligned data), `gen_config_h.py`. |
 
 The modules in `lib/src/`:
 
@@ -63,8 +63,9 @@ zero-page variables, macros and vertex slots through the common header and the `
 declarations, with no runtime cost. Every label in the library starts with `vex_`:
 public names, and internal ones (`vex_<area>_<name>`, e.g. `vex_line_core0`,
 `vex_tri_slope`; the shared zero page is `vex_<name>`), which the modules export to
-each other, so avoid the prefix in your own names. `ottervex_c.o`, the C wrappers, is a second object in the same
-`ottervex.lib`; assembly programs do not link it.
+each other, so avoid the prefix in your own names. The C wrappers are in the same
+`ottervex.lib`, one object per group (`build/c/c_<group>.o`), so a C program links only the
+groups it calls; assembly programs link none of them.
 
 ## Using it
 

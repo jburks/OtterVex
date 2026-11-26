@@ -151,18 +151,7 @@ set:    ldx #0
         cmp #2
         bcs sprite
         jmp vex_clear_visible
-sprite: lda #DCSEL6             ; as vex_clear_visible: the cache holds zeros
-        sta VERA_CTRL
-        stz FX_CACHE_L
-        stz FX_CACHE_M
-        stz FX_CACHE_H
-        stz FX_CACHE_U
-        lda #DCSEL2
-        sta VERA_CTRL
-        stz FX_MULT             ; multiplier off, or cache writes store its result
-        lda #FX_CACHE_WRITE
-        sta FX_CTRL
-        stz VERA_CTRL
+sprite: jsr vex_clear_setup         ; as vex_clear_visible: the cache holds zeros
         lda vex_spr_addr
         sta VERA_ADDR_L
         lda vex_spr_addr+1
@@ -179,9 +168,5 @@ block:
 .endrepeat
         dex
         bne block
-        lda #DCSEL2             ; switch FX to 4-bit line drawing
-        sta VERA_CTRL
-        lda #FX_4BIT | FX_LINE
-        sta FX_CTRL
-        rts
+        jmp vex_clear_finish
 .endproc

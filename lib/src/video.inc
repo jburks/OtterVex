@@ -1,7 +1,7 @@
 ; Video and interrupt services: saving and restoring the machine's video state,
 ; the double-buffered 320x240 4bpp bitmap and 16-colour palette, the VSYNC
 ; interrupt, and the buffer flip. Public as vex_save_state and so on (exports.inc); the
-; demos' frame loop (demos/asm/system.inc) and the C adapter (c/ottervex_c.s) use them.
+; demos' frame loop (demos/asm/system.inc) and the C adapter (lib/c/c_video.s) use them.
 ;
 ;   vex_save_state     remember the video registers and palette (call first)
 ;   vex_init_video     set up the bitmap, palette and render target

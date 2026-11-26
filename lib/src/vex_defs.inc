@@ -58,3 +58,5 @@ NV1 = VSLOTS + 6
         sta VERA_ADDR_L
         lda VERA_DATA1          ; its top byte
 .endmacro
+
+VIS_WRITES = (SCREEN_W / 2 + 3) / 4     ; FX cache writes per row of the window (clear.inc, buffer.inc)

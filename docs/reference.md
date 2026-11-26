@@ -415,14 +415,33 @@ by `lib/src/gen_tables.py` and are internal.
 
 ## Memory
 
-The library takes about 10.2 KB of code, 7.3 KB of read-only tables, 1.8 KB of
-initialized data (including the 1.5 KB strip input arrays) and 8.4 KB of
-uninitialized buffers (line and triangle records, vertex slots) in main RAM, plus 70
-bytes of zero page (segment `EXTZP`, `$A9-$EE` with `lib/cx16-ottervex-asm.cfg` or
-`cx16-asm.cfg`). The hot arrays and tables are page-aligned when the linker configuration
-aligns `RODATA`, `DATA` and `BSS` (the library's configurations do): that adds up to 255
-bytes of padding before each of those segments, and keeps indexed reads from crossing pages. VRAM
-`$00000-$136FF` is the two bitmaps and scratch.
+The library is linked module by module: a program gets only the modules whose routines
+it calls, and the ones those call. Every program links `core`, `video`, `target`, `clear`
+and `rows` (about 1.9 KB). The others, with their size in main RAM (code, tables, data and
+buffers together):
+
+| Module | Size | Linked by |
+|---|---|---|
+| `line` | 8.1 KB (5.1 KB of it line records) | `vex_draw_line`, shapes, wireframes, clipping |
+| `project` | 2.9 KB (2.5 KB projection tables) | `vex_project`, `vex_project_verts`, all 3D drawing |
+| `triangle` | 2.6 KB | filled triangles and strips |
+| `transform` | 1.7 KB | `vex_transform`, `vex_xf_rotate` |
+| `stripdata` | 1.7 KB (the strip and mesh vertex arrays) | strips, meshes, transform, projection |
+| `vertex` | 1.5 KB (vertex slots) | every drawing routine |
+| `plot` | 1.4 KB | lines and filled triangles |
+| `math` | 1.3 KB (multiply tables) | most drawing routines |
+| `mesh` | 0.9 KB | `vex_draw_mesh_wire` |
+| `shape`, `near`, `clip`, `buffer`, `strip` | 0.4-0.6 KB each | shapes; 3D wireframes; clipped lines; `vex_begin_frame`/`vex_end_frame`; filled strips |
+| `sine`, `strip_wire`, `strip3d`, `triangle_wire` | 0.1-0.3 KB each | `vex_sintab`; the wireframe strip and triangle routines |
+
+For example, the minimal demo (lines, triangles, a shape) uses `$2610-$5898` for code and
+data together with the library; the sprite sphere (filled strips in 3D, no lines) uses
+`$2235-$6DD7`. C programs link the wrappers in the same way, one group per object. The
+library's zero page is 70 bytes (segment `EXTZP`, `$A9-$EE` with
+`lib/cx16-ottervex-asm.cfg` or `cx16-asm.cfg`). The hot arrays and tables are
+page-aligned when the linker configuration aligns `RODATA`, `DATA` and `BSS` (the
+library's configurations do): that keeps indexed reads from crossing pages, at the cost of
+some padding between modules. VRAM `$00000-$136FF` is the two bitmaps and scratch.
 
 **Data in banked RAM.** The library never changes the RAM bank (`$00`). Data it reads
 through a pointer - mesh faces and edges (`vex_mesh_faces`, `vex_mesh_edges`), the source

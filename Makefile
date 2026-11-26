@@ -24,7 +24,7 @@ TAB_INCS   = $(patsubst %,$(BUILD)/tab_%.inc,mul sine sin16 proj line rows treci
 LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/tables_const.inc $(TAB_INCS)
 # The library's modules: lib/src/<module>.s, each assembled to its own object, so that the
 # linker takes from build/ottervex.lib only the modules a program uses (lib/src/vex.inc).
-LIB_MODULES = core vertex stripdata math target buffer line plot clip triangle triangle_wire \
+LIB_MODULES = core vertex stripdata math target clear buffer line plot clip triangle triangle_wire \
               strip strip_wire strip3d project near mesh transform shape video sine rows
 LIBFILE    = $(BUILD)/ottervex.lib
 DEMO_DEPS  = $(LIBFILE) $(wildcard $(LIB)/inc/*.inc) $(DEMOS)/asm/system.inc
@@ -57,7 +57,7 @@ $(BUILD):
 
 # The library, build/ottervex.lib, for assembly and C programs. It holds one object per
 # module of lib/src (build/lib/<module>.o, sharing their labels through the .global
-# declarations in lib/src/vex_globals.inc), and ottervex_c.o, the wrappers C calls
+# declarations in lib/src/vex_globals.inc), and the wrappers C calls, one object per group
 # (lib/c). The linker takes only the objects a program needs. The library's zero page
 # is the EXTZP segment: cx16-asm.cfg, lib/cx16-ottervex-asm.cfg and lib/c/cx16-ottervex.cfg all map it to $A9-$FF.
 #
@@ -84,14 +84,24 @@ $(BUILD)/lib: | $(BUILD)
 $(BUILD)/lib/%.o: $(LIB)/src/%.s $(LIB_SRC) $(DEFINES_STAMP) | $(BUILD)/lib
 	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) $(foreach d,$(VEX_DEFINES),-D $(d)) -l $(BUILD)/lib/$*.lst -o $@ $<
 
-# The C wrappers include ottervex.inc, whose link-time check compares VEX_SCREEN_W and
-# VEX_SCREEN_H with the library's: give them the same settings (SCREEN_W=160 -> VEX_SCREEN_W=160).
-$(BUILD)/ottervex_c.o: $(LIB)/c/ottervex_c.s $(LIB)/inc/ottervex.inc $(LIB)/inc/vera.inc $(DEFINES_STAMP) | $(BUILD)
-	$(CA65) -t cx16 -g -I $(LIB)/inc $(foreach d,$(VEX_DEFINES),-D VEX_$(d)) -l $(BUILD)/ottervex_c.lst -o $@ $<
+# The C wrappers: one object per group (lib/c/c_<group>.s, build/c/c_<group>.o), so that a C
+# program links only the groups it calls. (The c_ prefix keeps their names apart from the
+# engine's modules in the archive.) They include ottervex.inc, whose link-time check compares
+# VEX_SCREEN_W and VEX_SCREEN_H with the library's: give them the same settings
+# (SCREEN_W=160 -> VEX_SCREEN_W=160).
+C_GROUPS = video frame line triangle triangle_wire shape strip strip_wire strip3d vertex mesh \
+           transform math sine sprite
+C_OBJS   = $(patsubst %,$(BUILD)/c/c_%.o,$(C_GROUPS))
+
+$(BUILD)/c: | $(BUILD)
+	mkdir -p $@
+
+$(BUILD)/c/c_%.o: $(LIB)/c/c_%.s $(LIB)/c/c_common.inc $(LIB)/inc/ottervex.inc $(LIB)/inc/vera.inc $(DEFINES_STAMP) | $(BUILD)/c
+	$(CA65) -t cx16 -g -I $(LIB)/c -I $(LIB)/inc $(foreach d,$(VEX_DEFINES),-D VEX_$(d)) -l $(BUILD)/c/c_$*.lst -o $@ $<
 
 # Building the library also generates the C header, so that "make build/ottervex.lib"
 # is all a C program needs (docs/c-guide.md).
-$(BUILD)/ottervex.lib: $(LIB_OBJS) $(BUILD)/ottervex_c.o | $(BUILD)/ottervex_config.h
+$(BUILD)/ottervex.lib: $(LIB_OBJS) $(C_OBJS) | $(BUILD)/ottervex_config.h
 	rm -f $@
 	$(AR65) a $@ $(filter %.o,$^)
 
@@ -171,7 +181,7 @@ $(BUILD)/VECDEMO.PRG: $(SRC) | $(BUILD)
 
 # The test harness: the same program with every module of the library linked (the tests
 # call any library routine in it directly), one forced import per module.
-ALL_MODULES_IMPORTS = vex_cfg_screen_w vex_vsxl vex_strip_x vex_smul8 vex_target_sprite vex_begin_frame \
+ALL_MODULES_IMPORTS = vex_cfg_screen_w vex_vsxl vex_strip_x vex_smul8 vex_target_sprite vex_clear_buffer vex_begin_frame \
         vex_draw_line vex_plot_run vex_clip_line vex_draw_triangle vex_draw_triangle_wire vex_draw_strip vex_draw_strip_wire \
         vex_draw_strip3d_wire vex_project vex_near_cut vex_draw_mesh_wire vex_transform vex_draw_shape vex_init_video \
         vex_sintab vex_tab_rowlo

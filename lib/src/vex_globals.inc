@@ -17,8 +17,8 @@
 ; RAM, code and tables
 .global vex_near_cut, vex_near_edge3
 .global vex_hook_lflush, vex_hook_lcore, vex_hook_lerase, vex_hook_terase, vex_core_rts
-.global vex_line_install, vex_line_erase
-.global vex_buf_clear_finish, vex_buf_clear_rect, vex_buf_clear_setup, vex_buf_lend
+.global vex_line_install, vex_line_erase, vex_clear_setup, vex_clear_finish
+.global vex_buf_clear_rect, vex_buf_lend
 .global vex_buf_needclear, vex_buf_rc_ent, vex_buf_rc_g0, vex_buf_rc_off, vex_buf_rc_x0
 .global vex_buf_rc_x1, vex_buf_rc_y0, vex_buf_rc_y1, vex_buf_rc_yend, vex_buf_rect_entry_hi
 .global vex_buf_rect_entry_lo, vex_buf_tend, vex_buf_trk_on, vex_clip_cc0, vex_clip_cc1
