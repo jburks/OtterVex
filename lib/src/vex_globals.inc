@@ -15,7 +15,9 @@
 .globalzp vex_scy, vex_shp, vex_sscale
 
 ; RAM, code and tables
-.global vex_s3d_cut, vex_s3d_edge3
+.global vex_near_cut, vex_near_edge3
+.global vex_hook_lflush, vex_hook_lcore, vex_hook_lerase, vex_hook_terase, vex_core_rts
+.global vex_line_install, vex_line_erase
 .global vex_buf_clear_finish, vex_buf_clear_rect, vex_buf_clear_setup, vex_buf_lend
 .global vex_buf_needclear, vex_buf_rc_ent, vex_buf_rc_g0, vex_buf_rc_off, vex_buf_rc_x0
 .global vex_buf_rc_x1, vex_buf_rc_y0, vex_buf_rc_y1, vex_buf_rc_yend, vex_buf_rect_entry_hi
@@ -32,10 +34,10 @@
 .global vex_line_lr2_inc0, vex_line_lr2_sh, vex_line_lr2_sl, vex_line_overflow, vex_plot_end
 .global vex_plot_entry_hi, vex_plot_entry_lo, vex_line_plot_list0, vex_line_plot_list1
 .global vex_line_plot_list2, vex_plot_run, vex_line_set_core, vex_line_small_base
-.global vex_mesh_eol, vex_mesh_i, vex_mesh_mface, vex_proj_facing3d, vex_proj_near_point
-.global vex_proj_onscreen, vex_proj_pv_behind, vex_proj_pv_n, vex_s3d_cut_next, vex_s3d_cutk
-.global vex_s3d_cv, vex_s3d_cw, vex_s3d_e3i, vex_s3d_e3j, vex_s3d_npb, vex_s3d_npd, vex_s3d_npf
-.global vex_s3d_npoly, vex_s3d_nvnext, vex_s3d_poly, vex_s3d_tri3, vex_strip_area, vex_strip_front
+.global vex_mesh_eol, vex_mesh_i, vex_mesh_mface, vex_near_facing, vex_near_point
+.global vex_near_onscreen, vex_proj_pv_behind, vex_proj_pv_n, vex_near_cut_next, vex_near_cutk
+.global vex_near_cv, vex_near_cw, vex_near_e3i, vex_near_e3j, vex_near_npb, vex_near_npd, vex_near_npf
+.global vex_near_npoly, vex_near_nvnext, vex_near_poly, vex_near_tri3, vex_strip_area, vex_strip_front
 .global vex_strip_i, vex_strip_is_i, vex_strip_is_k, vex_strip_is_o, vex_strip_is_odd
 .global vex_strip_is_t, vex_strip_left, vex_strip_sva, vex_strip_svb, vex_strip_svc
 .global vex_tab_nib_hi, vex_tab_nib_lo, vex_tab_proj_hi, vex_tab_proj_lo, vex_tab_recip_hi

@@ -52,9 +52,9 @@ vex_cn:         .res 2              ; |edge - P.u|
 vex_cdu:        .res 2              ; |Q.u - P.u|
 vex_cdv:        .res 2              ; |Q.v - P.v|
 vex_clip_cneg:       .res 1              ; $FF if Q.v < P.v
-vex_s3d_npd:        .res 1              ; vex_proj_near_point: destination slot, behind and
-vex_s3d_npb:        .res 1              ; front vertices
-vex_s3d_npf:        .res 1
+vex_near_npd:        .res 1              ; vex_near_point: destination slot, behind and
+vex_near_npb:        .res 1              ; front vertices
+vex_near_npf:        .res 1
 
 ; The clip edges: written by the target routines, read by vex_clip_line
 .segment "DATA"
@@ -62,7 +62,21 @@ vex_s3d_npf:        .res 1
 ; edges are the target's largest x and y (set by vex_target_screen/vex_target_sprite);
 ; a window is at most 256 pixels, so the high bytes are always 0.
 vex_clip_edge_lo:    .byte 0, 0, SCREEN_W - 1, 0, 0, 0, 0, 0, SCREEN_H - 1
-.segment "RODATA"
+.segment "CODE"                        ; (small constant tables live in CODE: lib/src/vex.inc)
 vex_clip_edge_hi:    .byte 0, 0, 0, 0, 0, 0, 0, 0, 0
+
+; Hooks: how the target and frame routines (target.inc, buffer.inc) reach the line and
+; filled-triangle modules without linking them, so that a program which draws no lines
+; (or no filled triangles on the screen) leaves those modules out. Each hook is a JMP to
+; vex_core_rts until its module installs its routine, the first time the module is used:
+; vex_line_install (the first line), vex_draw_triangle (the first triangle recorded on
+; the screen). Before that there are no lines or triangles to plot or erase.
+.segment "DATA"
+vex_hook_lflush: jmp vex_core_rts   ; plot the pending lines (vex_lines_flush)
+vex_hook_lcore:  jmp vex_core_rts   ; X = curbuf: point vex_line_core at its routine (vex_line_set_core)
+vex_hook_lerase: jmp vex_core_rts   ; erase the current buffer's lines vex_rs..vex_re-1 (vex_line_erase)
+vex_hook_terase: jmp vex_core_rts   ; erase the current buffer's triangles (vex_tri_erase)
+.segment "CODE"
+vex_core_rts:   rts
 
 .segment "CODE"

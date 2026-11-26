@@ -2,6 +2,10 @@
 ; settings, the generated projection constants, the shared macros and constants, and the
 ; global declarations through which the modules share their labels. Each module is a
 ; separate object in build/ottervex.lib, so the linker takes only those a program needs.
+;
+; Segments: RODATA holds only page-aligned tables (.align 256, whole pages where possible).
+; A small constant table goes in CODE: in RODATA it would sit between other modules'
+; aligned tables and cost up to a page of fill each time.
 
 .include "vera.inc"
 .include "vex_config.inc"

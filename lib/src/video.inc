@@ -241,7 +241,7 @@ done:   cli
         rts
 .endproc
 
-.segment "RODATA"
+.segment "CODE"                        ; (small constant tables live in CODE: lib/src/vex.inc)
 
 ; Palette entries 0-15: $GB, $0R
 vex_video_palette:

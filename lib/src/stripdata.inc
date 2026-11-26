@@ -1,5 +1,6 @@
 ; Strip and mesh vertex inputs (camera space for 3D) and strip scratch, shared by the
-; strip, 3D strip, mesh, transform and projection modules.
+; strip, 3D strip, mesh, transform and projection modules; and vex_strip_area, the
+; facing test of the wireframe strips and the near plane.
 
 .segment "DATA"
 ; Triangle strip inputs: vex_strip_n vertices (16-bit signed, high bytes start at 0)
@@ -23,3 +24,15 @@ vex_strip_sva:        .res 1              ; vex_strip_area: the triangle's verti
 vex_strip_svb:        .res 1
 vex_strip_svc:        .res 1
 .segment "CODE"
+
+; vex_strip_area: A = the top byte of the signed area of strip vertices sva, svb,
+; svc (in the vertex arrays): bit 7 set when it is negative, which is a
+; counter-clockwise (front-facing) triangle on screen. Requires vex_mult_begin.
+;   area = (xb - xa)(yc - ya) + (xc - xa)(ya - yb)
+
+.proc vex_strip_area
+        ldy vex_strip_sva
+        ldx vex_strip_svb
+        STRIP_AREA_CORE
+        rts
+.endproc

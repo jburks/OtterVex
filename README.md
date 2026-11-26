@@ -31,8 +31,8 @@ The modules in `lib/src/`:
 | File | Provides |
 |---|---|
 | `vex.inc` | The common header: VERA registers, settings, `vex_defs.inc` (macros and constants shared by modules), `vex_globals.inc` (the `.global` declarations through which modules share labels). |
-| `core.inc` | Shared state (render target, buffers, triangle inputs, arithmetic scratch) and, in `exports.inc`, the build configuration; every program links it. |
-| `stripdata.inc` | The strip and mesh vertex arrays (`vex_strip_x` ...). |
+| `core.inc` | Shared state (render target, buffers, triangle inputs, arithmetic scratch), the hooks through which the target and frame routines reach the line and triangle modules without linking them, and, in `exports.inc`, the build configuration; every program links it. |
+| `stripdata.inc` | The strip and mesh vertex arrays (`vex_strip_x` ...) and the strips' facing test. |
 | `plot.inc` | The unrolled pixel run shared by lines and filled triangles. |
 | `vex_config.inc` | Sizes and settings (`SCREEN_W`, `SCREEN_H`, `ERASE_MODE`, list sizes). |
 | `vex_zp.inc` | Zero-page variables. |
@@ -45,17 +45,20 @@ The modules in `lib/src/`:
 | `shape.inc` | Lists of vectors: `vex_draw_shape`. |
 | `triangle.inc` | Filled triangles: `vex_draw_triangle`. |
 | `triangle_wire.inc` | Wireframe triangles: `vex_draw_triangle_wire`. |
-| `strip.inc` | Triangle strips: `vex_draw_strip` (filled), `vex_draw_strip_wire`. |
-| `project.inc` | `vex_project` and the projection helpers. |
+| `strip.inc` | Filled triangle strips: `vex_draw_strip`, `vex_draw_strips_indexed`. |
+| `strip_wire.inc` | Wireframe triangle strips: `vex_draw_strip_wire`. |
+| `project.inc` | `vex_project`, `vex_project_verts`. |
+| `near.inc` | The near plane for the wireframe 3D routines: facing, cutting and edges of what crosses it. |
 | `strip3d.inc` | `vex_draw_strip3d_wire`: perspective strips. |
 | `mesh.inc` | `vex_draw_mesh_wire`: perspective indexed meshes. |
 | `transform.inc` | `vex_transform`: a 3x3 matrix and translation applied to a vertex list on the VERA multiply-accumulate (~376 cycles a vertex); `vex_xf_rotate`: yaw-then-pitch matrix. |
 | `video.inc` | Video setup and restore, the VSYNC interrupt, `vex_wait_vsync` (sleeps with `WAI`), `vex_flip`. |
-| `gen_tables.py` | Generates `build/tables.inc` (multiply, sine, row, slope, reciprocal and projection tables). |
+| `sine.s`, `rows.s` | Modules holding only tables: `vex_sintab`, and the row addresses shared by buffer, line and triangle. |
+| `gen_tables.py` | Generates the lookup tables (multiply, sine, row, slope, reciprocal and projection), one `build/tab_<group>.inc` per group, each assembled into the module that reads it, and `build/tables_const.inc`. |
 
 Each module is **its own object** in `build/ottervex.lib`, so the linker takes only the
 modules a program uses, and the ones those use: a 2D program leaves out the 3D code and
-its arrays (about 6 KB), a program without lines the line records. The modules share
+its arrays and tables, a program that draws no lines the line module and its records (about 8 KB). The modules share
 zero-page variables, macros and vertex slots through the common header and the `.global`
 declarations, with no runtime cost. Every label in the library starts with `vex_`:
 public names, and internal ones (`vex_<area>_<name>`, e.g. `vex_line_core0`,

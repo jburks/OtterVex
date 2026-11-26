@@ -19,11 +19,13 @@ DEMOS    := demos
 
 # The library: lib/src (its source, built into build/ottervex.lib with its generated
 # tables) and lib/inc (the include files a program needs). Every demo links the library.
-LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/tables.inc $(BUILD)/tables_const.inc
+# The generated tables: one file per group (lib/src/gen_tables.py), each included by the module that reads it.
+TAB_INCS   = $(patsubst %,$(BUILD)/tab_%.inc,mul sine sin16 proj line rows trecip)
+LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/tables_const.inc $(TAB_INCS)
 # The library's modules: lib/src/<module>.s, each assembled to its own object, so that the
 # linker takes from build/ottervex.lib only the modules a program uses (lib/src/vex.inc).
 LIB_MODULES = core vertex stripdata math target buffer line plot clip triangle triangle_wire \
-              strip strip3d project mesh transform shape video tables
+              strip strip_wire strip3d project near mesh transform shape video sine rows
 LIBFILE    = $(BUILD)/ottervex.lib
 DEMO_DEPS  = $(LIBFILE) $(wildcard $(LIB)/inc/*.inc) $(DEMOS)/asm/system.inc
 SRC        = $(DEMOS)/asm/main.s $(DEMOS)/asm/shapes.inc $(BUILD)/demo_tables.inc $(DEMO_DEPS)
@@ -170,9 +172,9 @@ $(BUILD)/VECDEMO.PRG: $(SRC) | $(BUILD)
 # The test harness: the same program with every module of the library linked (the tests
 # call any library routine in it directly), one forced import per module.
 ALL_MODULES_IMPORTS = vex_cfg_screen_w vex_vsxl vex_strip_x vex_smul8 vex_target_sprite vex_begin_frame \
-        vex_draw_line vex_plot_run vex_clip_line vex_draw_triangle vex_draw_triangle_wire vex_draw_strip \
-        vex_draw_strip3d_wire vex_project vex_draw_mesh_wire vex_transform vex_draw_shape vex_init_video \
-        vex_tab_sq0lo
+        vex_draw_line vex_plot_run vex_clip_line vex_draw_triangle vex_draw_triangle_wire vex_draw_strip vex_draw_strip_wire \
+        vex_draw_strip3d_wire vex_project vex_near_cut vex_draw_mesh_wire vex_transform vex_draw_shape vex_init_video \
+        vex_sintab vex_tab_rowlo
 $(BUILD)/VECTEST.PRG: $(SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) $(foreach s,$(ALL_MODULES_IMPORTS),-Wl --force-import,$(s)) \
 	    -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
@@ -276,10 +278,11 @@ $(BUILD)/MESHBENCH.PRG: tests/profile/mesh.s $(BUILD)/teapot.inc $(DEMO_DEPS) | 
 	$(CL65) $(CLFLAGS) -Ln $(basename $@).sym -m $(basename $@).map -o $@ tests/profile/mesh.s $(LIBFILE)
 
 # The library's tables, and the main demo's own
-$(BUILD)/tables.inc: $(LIB)/src/gen_tables.py | $(BUILD)
+$(BUILD)/tables_const.inc: $(LIB)/src/gen_tables.py | $(BUILD)
 	$(PYTHON) $< $@
 
-$(BUILD)/tables_const.inc: $(BUILD)/tables.inc ;     # (written with tables.inc)
+# (the generator writes the table groups along with tables_const.inc)
+$(TAB_INCS): $(BUILD)/tables_const.inc ;
 
 $(BUILD)/demo_tables.inc: $(DEMOS)/asm/gen_demo_tables.py | $(BUILD)
 	$(PYTHON) $< $@

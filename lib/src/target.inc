@@ -35,7 +35,7 @@
         lda vex_fl                  ; plot pending lines in the old target
         cmp vex_ln
         beq flushed
-        jsr vex_lines_flush
+        jsr vex_hook_lflush             ; (vex_lines_flush: core.inc, "Hooks")
 flushed:
         lda vex_curbuf
         cmp #2
@@ -45,7 +45,7 @@ flushed:
         lda #2
         sta vex_curbuf
         tax
-        jsr vex_line_set_core
+        jsr vex_hook_lcore              ; (vex_line_set_core)
 insprite:
         stz vex_ln
         stz vex_fl
@@ -118,7 +118,7 @@ rows:   lda vex_tgt_srow_l,x
         lda vex_fl
         cmp vex_ln
         beq flushed
-        jsr vex_lines_flush
+        jsr vex_hook_lflush             ; (vex_lines_flush: core.inc, "Hooks")
 flushed:
         lda vex_tgt_scr_ln              ; back to the screen's list
         sta vex_ln
@@ -128,7 +128,7 @@ set:    ldx #0
         beq :+
         inx
 :       stx vex_curbuf
-        jsr vex_line_set_core
+        jsr vex_hook_lcore              ; (vex_line_set_core)
         lda #SCREEN_W - 1
         sta vex_tgt_maxx
         sta vex_clip_edge_lo+2

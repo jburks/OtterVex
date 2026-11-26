@@ -178,7 +178,7 @@ run:
 run_end = *
 .endproc
 
-.segment "RODATA"
+.segment "CODE"                        ; (small constant tables live in CODE: lib/src/vex.inc)
 ; rect_entry[n - 1]: where to enter vex_buf_clear_rect's run for n writes
 vex_buf_rect_entry_lo:
 .repeat VIS_WRITES, i
@@ -223,16 +223,12 @@ redraw: ldx vex_curbuf
         stz vex_buf_needclear,x
         jsr vex_clear_buffer
         bra reset
-replay: jsr vex_tri_erase
+replay: jsr vex_hook_terase             ; (vex_tri_erase: core.inc, "Hooks")
         ldx vex_curbuf
         stz vex_rs
         lda vex_buf_lend,x
         sta vex_re
-        lda vex_curbuf
-        bne :+
-        jsr vex_line_erase_list0
-        bra reset
-:       jsr vex_line_erase_list1
+        jsr vex_hook_lerase             ; (vex_line_erase)
 reset:  stz vex_ln
         stz vex_fl
         stz vex_tri_tn

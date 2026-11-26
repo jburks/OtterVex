@@ -318,10 +318,46 @@ done:   rts
 ; vex_line_core: add the line from vertex Y to vertex X (both in the target) to the
 ; current target's line list. Requires vex_mult_begin.
 ; It is one jump to the routine for the current target (vex_line_core0/1: screen buffer 0/1,
-; vex_line_core2: sprite), whose address vex_target_screen and vex_target_sprite patch in (vex_line_set_core)
-; whenever curbuf changes, so no dispatch is spent on every line.
+; vex_line_core2: sprite), whose address vex_target_screen and vex_target_sprite patch in (vex_line_set_core,
+; through vex_hook_lcore) whenever curbuf changes, so no dispatch is spent on every line.
+; Until the first line it jumps to vex_line_install.
 .proc vex_line_core
-        jmp vex_line_core0
+        jmp vex_line_install
+.endproc
+
+; vex_line_install: vex_line_core's first destination. The program's first line installs
+; this module's hooks (core.inc, "Hooks"), through which the target and frame routines
+; reach it from then on, points vex_line_core at the current target's routine, and goes
+; on there. Keeps X and Y (the line's vertices).
+.proc vex_line_install
+        phx
+        phy
+        lda #<vex_lines_flush
+        sta vex_hook_lflush + 1
+        lda #>vex_lines_flush
+        sta vex_hook_lflush + 2
+        lda #<vex_line_set_core
+        sta vex_hook_lcore + 1
+        lda #>vex_line_set_core
+        sta vex_hook_lcore + 2
+        lda #<vex_line_erase
+        sta vex_hook_lerase + 1
+        lda #>vex_line_erase
+        sta vex_hook_lerase + 2
+        ldx vex_curbuf
+        jsr vex_line_set_core
+        ply
+        plx
+        jmp vex_line_core
+.endproc
+
+; vex_line_erase: erase the current buffer's records vex_rs..vex_re-1 (vex_begin_frame,
+; through vex_hook_lerase).
+.proc vex_line_erase
+        lda vex_curbuf
+        bne :+
+        jmp vex_line_erase_list0
+:       jmp vex_line_erase_list1
 .endproc
 
 ; vex_line_set_core: point vex_line_core at the routine for target X (curbuf: 0, 1 or 2), the
@@ -341,10 +377,9 @@ done:   rts
         rts
 .endproc
 
-.segment "RODATA"
+.segment "CODE"                        ; (small constant tables live in CODE: lib/src/vex.inc)
 vex_line_lc_lo:  .byte <vex_line_core0, <vex_line_core1, <vex_line_core2, <vex_line_core0t, <vex_line_core1t
 vex_line_lc_hi:  .byte >vex_line_core0, >vex_line_core1, >vex_line_core2, >vex_line_core0t, >vex_line_core1t
-.segment "CODE"
 
 LINE_CORE vex_line_core0, 0, MAXREC, 0, 0
 LINE_CORE vex_line_core1, 1, MAXREC, 0, 0
@@ -393,7 +428,7 @@ PLOT_LIST vex_line_erase_list0, 0, 1
 PLOT_LIST vex_line_erase_list1, 1, 1
 
 
-.segment "RODATA"
+.segment "CODE"                        ; (small constant tables live in CODE: lib/src/vex.inc)
 
 ; vex_line_small_base[major] = (major - 1) * 16, the row of slope_small for major 1..16
 vex_line_small_base:

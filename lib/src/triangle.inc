@@ -247,6 +247,13 @@ record: lda vex_tcolor
         lda #1
         sta vex_buf_needclear,x
         bra fill
+:       tax                     ; the first triangle recorded (since vex_init_video or
+        bne :+                  ; vex_begin_frame) installs the erase hook (core.inc, "Hooks")
+        lda #<vex_tri_erase
+        sta vex_hook_terase + 1
+        lda #>vex_tri_erase
+        sta vex_hook_terase + 2
+        lda #0
 :       ldx vex_curbuf
         beq :+
         clc

@@ -1,17 +1,6 @@
-; vex_draw_strip3d_wire: perspective wireframe triangle strips in camera space.
+; vex_draw_strip3d_wire: perspective wireframe triangle strips in camera space (the near
+; plane: near.inc).
 
-.segment "BSS"
-vex_s3d_tri3:       .res 3              ; vex_draw_strip3d_wire: a triangle being cut,
-vex_s3d_poly:       .res 4              ; the vertices of its part in front,
-vex_s3d_npoly:      .res 1
-vex_s3d_nvnext:     .res 1              ; the next slot for a crossing point,
-vex_s3d_cutk:       .res 1              ; the corner being walked,
-vex_s3d_cv:         .res 1              ; and that corner and the next
-vex_s3d_cw:         .res 1
-vex_s3d_e3i:        .res 1              ; an edge's ends
-vex_s3d_e3j:        .res 1
-.segment "RODATA"
-vex_s3d_cut_next:   .byte 1, 2, 0       ; vex_draw_strip3d_wire: the next corner of a triangle
 .segment "CODE"
 
 ; vex_draw_strip3d_wire: draw a triangle strip given in camera space - vex_strip_x,
@@ -53,7 +42,7 @@ face:   stx vex_strip_i
         stx vex_strip_sva
 :       inx
         stx vex_strip_svc
-        jsr vex_proj_facing3d
+        jsr vex_near_facing
         ldx vex_strip_i
         sta vex_strip_front,x
         inx
@@ -74,7 +63,7 @@ edges:  stx vex_strip_i
         txa                     ; edge t-(t+1)
         tay
         inx
-        jsr edge3
+        jsr vex_near_edge3
 :       ldx vex_strip_i
         lda vex_strip_front,x
         bpl :+
@@ -82,7 +71,7 @@ edges:  stx vex_strip_i
         tay
         inx
         inx
-        jsr edge3
+        jsr vex_near_edge3
 :       ldx vex_strip_i
         inx
         cpx vex_strip_left
@@ -94,105 +83,6 @@ edges:  stx vex_strip_i
         txa
         tay
         inx
-        jsr edge3
+        jsr vex_near_edge3
 :       jmp vex_lines_flush
-
-; edge3: the edge from strip vertex Y to strip vertex X
-edge3:  sty vex_s3d_e3i
-        stx vex_s3d_e3j
-        lda vex_vfront,y
-        and vex_vfront,x
-        bpl :+
-        lda vex_von,y               ; both in front: projected already
-        and vex_von,x
-        beq clip
-        jmp vex_line_core
-clip:   jmp vex_clip_line
-:       lda vex_vfront,y
-        ora vex_vfront,x
-        bmi :+
-        rts                     ; both behind the near plane
-:       lda vex_vfront,y
-        bpl :+
-        ldy vex_s3d_e3j                 ; Y in front, X behind: Y to X's crossing point
-        ldx vex_s3d_e3i
-        lda #NV0
-        jsr vex_proj_near_point
-        ldy vex_s3d_e3i
-        ldx #NV0
-        jmp vex_clip_line
-:       ldy vex_s3d_e3i                 ; X in front, Y behind: Y's crossing point to X
-        ldx vex_s3d_e3j
-        lda #NV0
-        jsr vex_proj_near_point
-        ldy #NV0
-        ldx vex_s3d_e3j
-        jmp vex_clip_line
-
-; cut: replace sva, svb, svc - a triangle crossing the near plane - with the
-; first three vertices of its part in front of the plane, in the same order
-; (walking its corners: a corner in front is kept, and where the next edge
-; crosses the plane its crossing point is added, in slots NV0 and NV1).
-cut:    lda vex_strip_sva
-        sta vex_s3d_tri3
-        lda vex_strip_svb
-        sta vex_s3d_tri3+1
-        lda vex_strip_svc
-        sta vex_s3d_tri3+2
-        stz vex_s3d_npoly
-        lda #NV0
-        sta vex_s3d_nvnext
-        ldy #0
-walk:   sty vex_s3d_cutk
-        lda vex_s3d_tri3,y              ; cv = this corner, cw = the next
-        sta vex_s3d_cv
-        lda vex_s3d_cut_next,y
-        tay
-        lda vex_s3d_tri3,y
-        sta vex_s3d_cw
-        ldx vex_s3d_cv
-        lda vex_vfront,x
-        bpl :+
-        ldy vex_s3d_npoly               ; in front: keep it
-        txa
-        sta vex_s3d_poly,y
-        inc vex_s3d_npoly
-:       ldx vex_s3d_cv                  ; does the edge to the next corner cross?
-        lda vex_vfront,x
-        ldx vex_s3d_cw
-        eor vex_vfront,x
-        bpl nocross
-        ldx vex_s3d_cv
-        lda vex_vfront,x
-        bmi :+
-        ldy vex_s3d_cv                  ; this corner behind, the next in front
-        ldx vex_s3d_cw
-        bra :++
-:       ldy vex_s3d_cw                  ; this corner in front, the next behind
-        ldx vex_s3d_cv
-:       lda vex_s3d_nvnext
-        jsr vex_proj_near_point
-        ldy vex_s3d_npoly
-        lda vex_s3d_nvnext
-        sta vex_s3d_poly,y
-        inc vex_s3d_npoly
-        inc vex_s3d_nvnext
-nocross:
-        ldy vex_s3d_cutk
-        iny
-        cpy #3
-        bne walk
-        lda vex_s3d_poly
-        sta vex_strip_sva
-        lda vex_s3d_poly+1
-        sta vex_strip_svb
-        lda vex_s3d_poly+2
-        sta vex_strip_svc
-        rts
 .endproc
-
-; Entry points inside vex_draw_strip3d_wire used by other modules (scoped labels cannot
-; be imported): cut, the near-plane cut of one triangle (vex_proj_* uses it), and edge3,
-; one 3D edge (vex_draw_mesh_wire).
-vex_s3d_cut   = vex_draw_strip3d_wire::cut
-vex_s3d_edge3 = vex_draw_strip3d_wire::edge3

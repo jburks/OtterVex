@@ -65,7 +65,7 @@ face:   ldy #1
         jmp face
 :       bra edges
 
-        ; Some vertex is behind the near plane: faces may need cutting (vex_proj_facing3d).
+        ; Some vertex is behind the near plane: faces may need cutting (vex_near_facing).
 slowface:
         ldy #0
         lda (vex_mptr),y
@@ -76,7 +76,7 @@ slowface:
         iny
         lda (vex_mptr),y
         sta vex_strip_svc
-        jsr vex_proj_facing3d
+        jsr vex_near_facing
         ldx vex_mesh_i
         sta vex_mesh_mface,x
         clc
@@ -139,7 +139,7 @@ edge:   ldy #2                  ; a face on either side in front?
         jsr vex_line_core
         bra next
 general:
-        jsr vex_s3d_edge3
+        jsr vex_near_edge3
 next:   clc
         lda vex_mptr
         adc #4
