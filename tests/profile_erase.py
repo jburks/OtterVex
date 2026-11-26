@@ -23,10 +23,10 @@ def main():
         e.poke('vex_erase_mode', 2)
         for name, x0, y0, x1, y1 in RECTS:
             for k in range(2):
-                e.poke(e.addr('ovx_buf_rc_x0') + k, x0)
-                e.poke(e.addr('ovx_buf_rc_y0') + k, y0)
-                e.poke(e.addr('ovx_buf_rc_x1') + k, x1)
-                e.poke(e.addr('ovx_buf_rc_y1') + k, y1)
+                e.poke(e.addr('vex_buf_rc_x0') + k, x0)
+                e.poke(e.addr('vex_buf_rc_y0') + k, y0)
+                e.poke(e.addr('vex_buf_rc_x1') + k, x1)
+                e.poke(e.addr('vex_buf_rc_y1') + k, y1)
             print(f'ERASE_RECT {name:23}{e.time("run_mesh", "run_mesh", "mesh_start"):8}')
 
 

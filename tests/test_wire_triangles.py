@@ -16,9 +16,9 @@ def check(mc, res, cases, label):
             mc.call('vex_begin_frame')
         color = 0x11 * (1 + k % 15)
         mc.set_triangle(xs, ys, color)
-        ln0 = mc.g(L['ovx_ln'])
+        ln0 = mc.g(L['vex_ln'])
         mc.call('vex_draw_triangle_wire')
-        added = mc.g(L['ovx_ln']) - ln0
+        added = mc.g(L['vex_ln']) - ln0
         errs = []
         if front_facing(xs, ys):
             front += 1
@@ -27,7 +27,7 @@ def check(mc, res, cases, label):
                 c = clip((xs[a], ys[a]), (xs[b], ys[b]))
                 if c is not None:
                     (x0, y0), (x1, y1) = c
-                    want.append(line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end']))
+                    want.append(line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['vex_plot_end']))
             edges += len(want)
             if added != len(want):
                 errs.append(f'{added} lines added, want {len(want)}')

@@ -1,11 +1,11 @@
-"""The library's assembly interface (build/ottervex.o, lib/inc/ottervex.inc):
+"""The library's assembly interface (its module objects build/lib/*.o, lib/inc/ottervex.inc):
 
-  * the object exports only vex_ names, so nothing of the library's internals can collide
-    with a program's names;
-  * every label the library defines at file scope is vex_ (public) or ovx_ (internal), so
-    the library can be split into several objects without its names reaching a program's;
-  * lib/inc/ottervex.inc imports exactly what the library exports (nothing declared that
-    is missing, nothing exported that is undeclared);
+  * the modules export only vex_ names (public ones, and internal ones shared between
+    modules), and no name twice, so nothing of the library can collide with a program's
+    names as long as the program keeps away from the prefix;
+  * every label the library defines at file scope is vex_;
+  * everything lib/inc/ottervex.inc imports is exported by the library (public and
+    internal names share the prefix, so an export missing from the header isn't caught);
   * a program that defines every generic name the library uses internally and used to
     publish (strip_n, lx0, tx, draw_line, t, ln ...) assembles and links with it;
   * the link-time check of the configuration fails when a program was assembled for a
@@ -13,6 +13,7 @@
   * the documented C build works from an empty build folder ("make build/ottervex.lib",
     then cl65 with -I build), with the default settings and with SCREEN_W=160 SCREEN_H=200.
 """
+import glob
 import os
 import re
 import subprocess
@@ -51,30 +52,33 @@ def file_labels(obj):
 def run():
     from common import Result
     res = Result('assembly interface (exports, header, namespace)')
-    lib = os.path.join(BUILD, 'ottervex.o')
-    names = exports(lib)
-
-    stray = [n for n in names if not n.startswith('vex_')]
+    objs = sorted(glob.glob(os.path.join(BUILD, 'lib', '*.o')))
+    if not objs:
+        res.fail('objects', ['no module objects in build/lib'])
+    every, labels = [], []
+    for o in objs:
+        every += exports(o)
+        labels += file_labels(o)
+    twice = sorted({n for n in every if every.count(n) > 1})
+    if twice:
+        res.fail('exports', [f'exported by more than one module: {twice[:6]}'])
+    stray = [n for n in every if not n.startswith('vex_')]
     if stray:
-        res.fail('exports', [f'not vex_ prefixed: {stray[:6]}'])
+        res.fail('exports', [f'not vex_: {stray[:6]}'])
 
-    labels = file_labels(lib)
-    unprefixed = sorted(n for n in labels if not n.startswith(('vex_', 'ovx_')))
+    unprefixed = sorted(n for n in labels if not n.startswith('vex_'))
     if not labels:
         res.fail('prefixes', ['no file-scope labels found in the debug info (built without -g?)'])
     elif unprefixed:
-        res.fail('prefixes', [f'{len(unprefixed)} file-scope labels neither vex_ nor ovx_: {unprefixed[:8]}'])
+        res.fail('prefixes', [f'{len(unprefixed)} file-scope labels not vex_: {unprefixed[:8]}'])
 
     inc = open(os.path.join(PROJECT, 'lib', 'inc', 'ottervex.inc')).read()
     declared = set()
     for m in re.finditer(r'^\.import(?:zp)?\s+(.*)$', inc, re.M):
         declared |= {n.strip() for n in m.group(1).split(',')}
-    missing = sorted(declared - set(names))
-    extra = sorted(set(names) - declared)
+    missing = sorted(declared - set(every))
     if missing:
         res.fail('header', [f'imported but not exported: {missing[:6]}'])
-    if extra:
-        res.fail('header', [f'exported but not declared in ottervex.inc: {extra[:6]}'])
 
     with tempfile.TemporaryDirectory() as d:
         # A program defining and exporting the library's old generic names.
@@ -119,6 +123,6 @@ def run():
             if cc.returncode:
                 res.fail(f'C build ({defines or "default"})', [f'cl65: {cc.stderr.strip()[-300:]}'])
 
-    return res.report(f'{len(names)} exports, all vex_; {len(labels)} file-scope labels, all vex_ or ovx_; header matches; {len(GENERIC)} generic names '
+    return res.report(f'{len(objs)} module objects, {len(every)} exports ({len(declared)} public), {len(labels)} file-scope labels, all vex_; every header import exported; {len(GENERIC)} generic names '
                       f'coexist; a wrong SCREEN_W is refused; '
                       f'the C build works from empty build folders (default, 160x200)')

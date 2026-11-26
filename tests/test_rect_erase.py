@@ -138,7 +138,7 @@ def run_auto():
                 mc.m(L[name], v)
             xs += [5, 20]; ys += [5, 12]
         mc.call('vex_end_frame')
-        got = tuple(mc.g(L[n] + buf) for n in ('ovx_buf_rc_x0', 'ovx_buf_rc_y0', 'ovx_buf_rc_x1', 'ovx_buf_rc_y1'))
+        got = tuple(mc.g(L[n] + buf) for n in ('vex_buf_rc_x0', 'vex_buf_rc_y0', 'vex_buf_rc_x1', 'vex_buf_rc_y1'))
         if mode == ERASE_AUTO:
             want = (min(xs), min(ys), max(xs), max(ys)) if xs else None
             if want is None:

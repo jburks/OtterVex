@@ -28,12 +28,17 @@ def write_palette(mc, data):
 
 
 def library_bss(prg):
-    """(start, size) of the library's part of BSS, from the program's linker map."""
+    """[(start, size)] of the library modules' parts of BSS, from the program's linker map."""
     text = open(os.path.splitext(prg)[0] + '.map').read()
     seg = int(re.search(r'^BSS\s+([0-9A-F]{6})', text[text.index('Segment list:'):], re.M).group(1), 16)
-    mod = text[text.index('(ottervex.o):'):]
-    m = re.search(r'BSS\s+Offs=([0-9A-F]+)\s+Size=([0-9A-F]+)', mod)
-    return seg + int(m.group(1), 16), int(m.group(2), 16)
+    mods = text[text.index('Modules list:'):text.index('Segment list:')]
+    out = []
+    for block in re.split(r'\n(?=\S)', mods):
+        if 'ottervex.lib(' in block:
+            m = re.search(r'BSS\s+Offs=([0-9A-F]+)\s+Size=([0-9A-F]+)', block)
+            if m:
+                out.append((seg + int(m.group(1), 16), int(m.group(2), 16)))
+    return out
 
 
 def frame_counts(mc):
@@ -67,7 +72,7 @@ def run():
     write_palette(mc, before)
     mc.call('vex_save_state')
     mc.call('vex_init_video')
-    want = bytes(mc.g(mc.L['ovx_video_palette'] + i) for i in range(32))
+    want = bytes(mc.g(mc.L['vex_video_palette'] + i) for i in range(32))
     got = read_palette(mc)
     if got != want:
         res.fail('vex_init_video', [f'palette {got.hex()}', f'want {want.hex()}'])
@@ -83,23 +88,24 @@ def run():
     res = Result('initialisation (from arbitrary memory)')
     clean = Machine()
     want = frame_counts(clean)
-    bss, size = library_bss(os.path.join(BUILD, 'VECDEMO.PRG'))
+    bss = library_bss(os.path.join(BUILD, 'VECTEST.PRG'))
     cases = 0
     for seed in ('review', 1, 2, 3):
         mc = Machine(init=False)
         L = mc.L
         if seed == 'review':                     # a sprite target with one line pending, whose
-            mc.m(L['ovx_curbuf'], 2)             # record's plot entry points nowhere
-            mc.m(L['ovx_ln'], 1)
-            mc.m(L['ovx_fl'], 0)
-            mc.m(L['ovx_line_lr2_el'], 0xFF)
-            mc.m(L['ovx_line_lr2_eh'], 0xFF)
+            mc.m(L['vex_curbuf'], 2)             # record's plot entry points nowhere
+            mc.m(L['vex_ln'], 1)
+            mc.m(L['vex_fl'], 0)
+            mc.m(L['vex_line_lr2_el'], 0xFF)
+            mc.m(L['vex_line_lr2_eh'], 0xFF)
         else:
             rnd = random.Random(seed)
             for a in ZP:
                 mc.m(a, rnd.randrange(256))
-            for a in range(bss, bss + size):
-                mc.m(a, rnd.randrange(256))
+            for start, size in bss:
+                for a in range(start, start + size):
+                    mc.m(a, rnd.randrange(256))
         cases += 1
         try:
             mc.call('vex_save_state', timeout=5)
@@ -107,8 +113,8 @@ def run():
         except Exception as exc:                 # (a hang is a timeout)
             res.fail(seed, [f'initialisation did not return: {type(exc).__name__}'])
             continue
-        state = {n: mc.g(L[n]) for n in ('ovx_curbuf', 'ovx_ln', 'ovx_fl', 'ovx_tri_tn')}
-        if state != {'ovx_curbuf': 1, 'ovx_ln': 0, 'ovx_fl': 0, 'ovx_tri_tn': 0}:
+        state = {n: mc.g(L[n]) for n in ('vex_curbuf', 'vex_ln', 'vex_fl', 'vex_tri_tn')}
+        if state != {'vex_curbuf': 1, 'vex_ln': 0, 'vex_fl': 0, 'vex_tri_tn': 0}:
             res.fail(seed, [f'state after vex_init_video: {state}'])
         try:
             got = frame_counts(mc)

@@ -5,7 +5,7 @@
 ; the same rule as vex_draw_triangle. Edges are clipped to the screen as needed. The
 ; edges are added to the line list together and erased with it.
 .proc vex_draw_triangle_wire
-        jsr ovx_tri_front
+        jsr vex_tri_front
         bcc done
         ldx #2                  ; the vertices, and whether each is on screen
 :       lda vex_tx,x
@@ -19,12 +19,12 @@
         stz vex_von+TV0,x
         lda vex_tyh,x
         bne :+
-        lda ovx_tgt_maxy
+        lda vex_tgt_maxy
         cmp vex_ty,x
         bcc :+
         lda vex_txh,x
         bne :+
-        lda ovx_tgt_maxx
+        lda vex_tgt_maxx
         cmp vex_tx,x
         bcc :+
         inc vex_von+TV0,x

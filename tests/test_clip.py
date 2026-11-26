@@ -33,9 +33,9 @@ def run():
             mc.m(L['vex_vsxh'] + i, x >> 8)
             mc.m(L['vex_vsy'] + i, y)
             mc.m(L['vex_vsyh'] + i, y >> 8)
-        ln0 = mc.g(L['ovx_ln'])
+        ln0 = mc.g(L['vex_ln'])
         mc.call('vex_clip_line', y=0, x=1)
-        added = mc.g(L['ovx_ln']) - ln0
+        added = mc.g(L['vex_ln']) - ln0
         got = None
         if added:
             got = [[s16(mc.g(L['vex_vsxl'] + s) | mc.g(L['vex_vsxh'] + s) << 8), mc.g(L['vex_vsy'] + s)] for s in (lv0, lv1)]

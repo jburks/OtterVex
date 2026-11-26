@@ -69,12 +69,12 @@ def run():
         mc.call('vex_begin_frame')
         color = 0x11 * (1 + k % 15)
         set_strip(mc, pts, color)
-        ln0 = mc.g(L['ovx_ln'])
+        ln0 = mc.g(L['vex_ln'])
         mc.call('vex_draw_strip3d_wire')
-        want = model(pts, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end'])
+        want = model(pts, mc.g(L['vex_draw_base']), color, L['vex_plot_end'])
         total += len(want)
         crossing += any(p[2] < Z_NEAR for p in pts) and any(p[2] >= Z_NEAR for p in pts)
-        added = mc.g(L['ovx_ln']) - ln0
+        added = mc.g(L['vex_ln']) - ln0
         errs = []
         if added != len(want):
             errs.append(f'{added} lines added, want {len(want)}')

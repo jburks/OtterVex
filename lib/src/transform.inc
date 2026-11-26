@@ -33,7 +33,7 @@ vex_xf_t:       .res 6              ; translation, 3 words
 vex_xf_n:       .res 1              ; vertex count
 vex_xf_src:     .res 2              ; the six source arrays (x lo, x hi, y lo, ...)
 vex_xf_dst:     .res 12             ; the six output arrays (x lo, x hi, y lo, ...)
-ovx_xf_a:       .res 12             ; the source arrays' addresses
+vex_xf_a:       .res 12             ; the source arrays' addresses
 vex_xf_yaw:     .res 1              ; vex_xf_rotate: angles, 256 = a full turn
 vex_xf_pitch:   .res 1
 .segment "CODE"
@@ -77,15 +77,15 @@ vex_xf_pitch:   .res 1
 .endmacro
 
 .macro XF_PATCH_V tag, arr
-        lda ovx_xf_a + 2 * (arr)
+        lda vex_xf_a + 2 * (arr)
         sta .ident(.concat(tag, "l")) + 1
-        lda ovx_xf_a + 2 * (arr) + 1
+        lda vex_xf_a + 2 * (arr) + 1
         sta .ident(.concat(tag, "l")) + 2
 .endmacro
 .macro XF_PATCH_VH tag, arr
-        lda ovx_xf_a + 2 * (arr)
+        lda vex_xf_a + 2 * (arr)
         sta .ident(.concat(tag, "h")) + 1
-        lda ovx_xf_a + 2 * (arr) + 1
+        lda vex_xf_a + 2 * (arr) + 1
         sta .ident(.concat(tag, "h")) + 2
 .endmacro
 
@@ -154,17 +154,17 @@ vex_xf_pitch:   .res 1
 
         ; The addresses of the six source arrays: vex_xf_src + k * n
         lda vex_xf_src
-        sta ovx_xf_a
+        sta vex_xf_a
         lda vex_xf_src + 1
-        sta ovx_xf_a + 1
+        sta vex_xf_a + 1
         ldy #0
 :       clc
-        lda ovx_xf_a,y
+        lda vex_xf_a,y
         adc vex_xf_n
-        sta ovx_xf_a + 2,y
-        lda ovx_xf_a + 1,y
+        sta vex_xf_a + 2,y
+        lda vex_xf_a + 1,y
         adc #0
-        sta ovx_xf_a + 3,y
+        sta vex_xf_a + 3,y
         iny
         iny
         cpy #10
@@ -247,122 +247,122 @@ done:   rts
 ; from the 16-bit sine table, the products rounded. vex_xf_t is not touched. Four products on the VERA
 ; multiplier; about 900 cycles.
 .segment "BSS"
-ovx_xf_xr_sa:      .res 2              ; sin and cos of yaw and pitch, 8.8
-ovx_xf_xr_ca:      .res 2
-ovx_xf_xr_sb:      .res 2
-ovx_xf_xr_cb:      .res 2
-ovx_xf_xr_a:       .res 2              ; xr_mul operands and result
-ovx_xf_xr_b:       .res 2
-ovx_xf_xr_r:       .res 2
+vex_xf_xr_sa:      .res 2              ; sin and cos of yaw and pitch, 8.8
+vex_xf_xr_ca:      .res 2
+vex_xf_xr_sb:      .res 2
+vex_xf_xr_cb:      .res 2
+vex_xf_xr_a:       .res 2              ; xr_mul operands and result
+vex_xf_xr_b:       .res 2
+vex_xf_xr_r:       .res 2
 .segment "CODE"
 
 .proc vex_xf_rotate
         ldx vex_xf_yaw
-        lda ovx_tab_sin16lo,x
-        sta ovx_xf_xr_sa
-        lda ovx_tab_sin16hi,x
-        sta ovx_xf_xr_sa + 1
+        lda vex_tab_sin16lo,x
+        sta vex_xf_xr_sa
+        lda vex_tab_sin16hi,x
+        sta vex_xf_xr_sa + 1
         txa
         clc
         adc #64
         tax
-        lda ovx_tab_sin16lo,x
-        sta ovx_xf_xr_ca
-        lda ovx_tab_sin16hi,x
-        sta ovx_xf_xr_ca + 1
+        lda vex_tab_sin16lo,x
+        sta vex_xf_xr_ca
+        lda vex_tab_sin16hi,x
+        sta vex_xf_xr_ca + 1
         ldx vex_xf_pitch
-        lda ovx_tab_sin16lo,x
-        sta ovx_xf_xr_sb
-        lda ovx_tab_sin16hi,x
-        sta ovx_xf_xr_sb + 1
+        lda vex_tab_sin16lo,x
+        sta vex_xf_xr_sb
+        lda vex_tab_sin16hi,x
+        sta vex_xf_xr_sb + 1
         txa
         clc
         adc #64
         tax
-        lda ovx_tab_sin16lo,x
-        sta ovx_xf_xr_cb
-        lda ovx_tab_sin16hi,x
-        sta ovx_xf_xr_cb + 1
+        lda vex_tab_sin16lo,x
+        sta vex_xf_xr_cb
+        lda vex_tab_sin16hi,x
+        sta vex_xf_xr_cb + 1
 
         jsr vex_mult_begin
         ; row 0: [ca, 0, sa]
-        lda ovx_xf_xr_ca
+        lda vex_xf_xr_ca
         sta vex_xf_m + 0
-        lda ovx_xf_xr_ca + 1
+        lda vex_xf_xr_ca + 1
         sta vex_xf_m + 1
         stz vex_xf_m + 2
         stz vex_xf_m + 3
-        lda ovx_xf_xr_sa
+        lda vex_xf_xr_sa
         sta vex_xf_m + 4
-        lda ovx_xf_xr_sa + 1
+        lda vex_xf_xr_sa + 1
         sta vex_xf_m + 5
         ; row 1: [sa sb, cb, -ca sb]
-        lda ovx_xf_xr_sa
-        sta ovx_xf_xr_a
-        lda ovx_xf_xr_sa + 1
-        sta ovx_xf_xr_a + 1
-        lda ovx_xf_xr_sb
-        sta ovx_xf_xr_b
-        lda ovx_xf_xr_sb + 1
-        sta ovx_xf_xr_b + 1
+        lda vex_xf_xr_sa
+        sta vex_xf_xr_a
+        lda vex_xf_xr_sa + 1
+        sta vex_xf_xr_a + 1
+        lda vex_xf_xr_sb
+        sta vex_xf_xr_b
+        lda vex_xf_xr_sb + 1
+        sta vex_xf_xr_b + 1
         jsr xmul
-        lda ovx_xf_xr_r
+        lda vex_xf_xr_r
         sta vex_xf_m + 6
-        lda ovx_xf_xr_r + 1
+        lda vex_xf_xr_r + 1
         sta vex_xf_m + 7
-        lda ovx_xf_xr_cb
+        lda vex_xf_xr_cb
         sta vex_xf_m + 8
-        lda ovx_xf_xr_cb + 1
+        lda vex_xf_xr_cb + 1
         sta vex_xf_m + 9
-        lda ovx_xf_xr_ca
-        sta ovx_xf_xr_a
-        lda ovx_xf_xr_ca + 1
-        sta ovx_xf_xr_a + 1
+        lda vex_xf_xr_ca
+        sta vex_xf_xr_a
+        lda vex_xf_xr_ca + 1
+        sta vex_xf_xr_a + 1
         jsr xneg_a
         jsr xmul
-        lda ovx_xf_xr_r
+        lda vex_xf_xr_r
         sta vex_xf_m + 10
-        lda ovx_xf_xr_r + 1
+        lda vex_xf_xr_r + 1
         sta vex_xf_m + 11
         ; row 2: [-sa cb, sb, ca cb]
-        lda ovx_xf_xr_sa
-        sta ovx_xf_xr_a
-        lda ovx_xf_xr_sa + 1
-        sta ovx_xf_xr_a + 1
+        lda vex_xf_xr_sa
+        sta vex_xf_xr_a
+        lda vex_xf_xr_sa + 1
+        sta vex_xf_xr_a + 1
         jsr xneg_a
-        lda ovx_xf_xr_cb
-        sta ovx_xf_xr_b
-        lda ovx_xf_xr_cb + 1
-        sta ovx_xf_xr_b + 1
+        lda vex_xf_xr_cb
+        sta vex_xf_xr_b
+        lda vex_xf_xr_cb + 1
+        sta vex_xf_xr_b + 1
         jsr xmul
-        lda ovx_xf_xr_r
+        lda vex_xf_xr_r
         sta vex_xf_m + 12
-        lda ovx_xf_xr_r + 1
+        lda vex_xf_xr_r + 1
         sta vex_xf_m + 13
-        lda ovx_xf_xr_sb
+        lda vex_xf_xr_sb
         sta vex_xf_m + 14
-        lda ovx_xf_xr_sb + 1
+        lda vex_xf_xr_sb + 1
         sta vex_xf_m + 15
-        lda ovx_xf_xr_ca
-        sta ovx_xf_xr_a
-        lda ovx_xf_xr_ca + 1
-        sta ovx_xf_xr_a + 1
+        lda vex_xf_xr_ca
+        sta vex_xf_xr_a
+        lda vex_xf_xr_ca + 1
+        sta vex_xf_xr_a + 1
         jsr xmul
-        lda ovx_xf_xr_r
+        lda vex_xf_xr_r
         sta vex_xf_m + 16
-        lda ovx_xf_xr_r + 1
+        lda vex_xf_xr_r + 1
         sta vex_xf_m + 17
         rts
 
-; ovx_xf_xr_r = round(ovx_xf_xr_a * ovx_xf_xr_b / 256) (requires vex_mult_begin)
+; vex_xf_xr_r = round(vex_xf_xr_a * vex_xf_xr_b / 256) (requires vex_mult_begin)
 xmul:   bit FX_ACCUM_RESET
-        lda ovx_xf_xr_a
+        lda vex_xf_xr_a
         sta FX_CACHE_L
-        lda ovx_xf_xr_a + 1
+        lda vex_xf_xr_a + 1
         sta FX_CACHE_M
-        lda ovx_xf_xr_b
+        lda vex_xf_xr_b
         sta FX_CACHE_H
-        lda ovx_xf_xr_b + 1
+        lda vex_xf_xr_b + 1
         sta FX_CACHE_U
         stz VERA_DATA0
         lda #<SCRATCH
@@ -371,18 +371,18 @@ xmul:   bit FX_ACCUM_RESET
         asl a
         lda VERA_DATA1
         adc #0
-        sta ovx_xf_xr_r
+        sta vex_xf_xr_r
         lda VERA_DATA1
         adc #0
-        sta ovx_xf_xr_r + 1
+        sta vex_xf_xr_r + 1
         rts
 
 xneg_a: sec
         lda #0
-        sbc ovx_xf_xr_a
-        sta ovx_xf_xr_a
+        sbc vex_xf_xr_a
+        sta vex_xf_xr_a
         lda #0
-        sbc ovx_xf_xr_a + 1
-        sta ovx_xf_xr_a + 1
+        sbc vex_xf_xr_a + 1
+        sta vex_xf_xr_a + 1
         rts
 .endproc

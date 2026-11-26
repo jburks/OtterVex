@@ -19,7 +19,11 @@ DEMOS    := demos
 
 # The library: lib/src (its source, built into build/ottervex.lib with its generated
 # tables) and lib/inc (the include files a program needs). Every demo links the library.
-LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/tables.inc
+LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/tables.inc $(BUILD)/tables_const.inc
+# The library's modules: lib/src/<module>.s, each assembled to its own object, so that the
+# linker takes from build/ottervex.lib only the modules a program uses (lib/src/vex.inc).
+LIB_MODULES = core vertex stripdata math target buffer line plot clip triangle triangle_wire \
+              strip strip3d project mesh transform shape video tables
 LIBFILE    = $(BUILD)/ottervex.lib
 DEMO_DEPS  = $(LIBFILE) $(wildcard $(LIB)/inc/*.inc) $(DEMOS)/asm/system.inc
 SRC        = $(DEMOS)/asm/main.s $(DEMOS)/asm/shapes.inc $(BUILD)/demo_tables.inc $(DEMO_DEPS)
@@ -49,10 +53,10 @@ $(BUILD):
 # wrong, without an error. The whole build takes well under a minute serially.
 .NOTPARALLEL:
 
-# The library, build/ottervex.lib, for assembly and C programs. It holds two objects:
-# ottervex.o, the library proper (the whole of lib/src assembled as one unit; only the
-# vex_ names listed in lib/src/exports.inc leave it), and ottervex_c.o, the wrappers C
-# calls (lib/c), which the linker pulls in only for C programs. The library's zero page
+# The library, build/ottervex.lib, for assembly and C programs. It holds one object per
+# module of lib/src (build/lib/<module>.o, sharing their labels through the .global
+# declarations in lib/src/vex_globals.inc), and ottervex_c.o, the wrappers C calls
+# (lib/c). The linker takes only the objects a program needs. The library's zero page
 # is the EXTZP segment: cx16-asm.cfg, lib/cx16-ottervex-asm.cfg and lib/c/cx16-ottervex.cfg all map it to $A9-$FF.
 #
 # Build-time settings (SCREEN_W, SCREEN_H, ERASE_MODE) can be given as
@@ -67,11 +71,16 @@ $(DEFINES_STAMP): FORCE | $(BUILD)
 	@echo '$(VEX_DEFINES)' | cmp -s - $@ || echo '$(VEX_DEFINES)' > $@
 FORCE:
 
-$(BUILD)/ottervex_config.h: $(LIB)/c/gen_config_h.py $(LIB)/src/vex_config.inc $(BUILD)/tables.inc $(DEFINES_STAMP) | $(BUILD)
-	$(PYTHON) $< $@ $(LIB)/src/vex_config.inc $(BUILD)/tables.inc $(VEX_DEFINES)
+$(BUILD)/ottervex_config.h: $(LIB)/c/gen_config_h.py $(LIB)/src/vex_config.inc $(BUILD)/tables_const.inc $(DEFINES_STAMP) | $(BUILD)
+	$(PYTHON) $< $@ $(LIB)/src/vex_config.inc $(BUILD)/tables_const.inc $(VEX_DEFINES)
 
-$(BUILD)/ottervex.o: $(LIB)/src/ottervex.s $(LIB_SRC) $(DEFINES_STAMP) | $(BUILD)
-	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) $(foreach d,$(VEX_DEFINES),-D $(d)) -l $(BUILD)/ottervex.lst -o $@ $<
+LIB_OBJS = $(patsubst %,$(BUILD)/lib/%.o,$(LIB_MODULES))
+
+$(BUILD)/lib: | $(BUILD)
+	mkdir -p $@
+
+$(BUILD)/lib/%.o: $(LIB)/src/%.s $(LIB_SRC) $(DEFINES_STAMP) | $(BUILD)/lib
+	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) $(foreach d,$(VEX_DEFINES),-D $(d)) -l $(BUILD)/lib/$*.lst -o $@ $<
 
 # The C wrappers include ottervex.inc, whose link-time check compares VEX_SCREEN_W and
 # VEX_SCREEN_H with the library's: give them the same settings (SCREEN_W=160 -> VEX_SCREEN_W=160).
@@ -80,7 +89,7 @@ $(BUILD)/ottervex_c.o: $(LIB)/c/ottervex_c.s $(LIB)/inc/ottervex.inc $(LIB)/inc/
 
 # Building the library also generates the C header, so that "make build/ottervex.lib"
 # is all a C program needs (docs/c-guide.md).
-$(BUILD)/ottervex.lib: $(BUILD)/ottervex.o $(BUILD)/ottervex_c.o | $(BUILD)/ottervex_config.h
+$(BUILD)/ottervex.lib: $(LIB_OBJS) $(BUILD)/ottervex_c.o | $(BUILD)/ottervex_config.h
 	rm -f $@
 	$(AR65) a $@ $(filter %.o,$^)
 
@@ -158,6 +167,16 @@ $(BUILD)/SPRITESGIF.PRG: $(SPRITES_SRC) | $(BUILD)
 $(BUILD)/VECDEMO.PRG: $(SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
 
+# The test harness: the same program with every module of the library linked (the tests
+# call any library routine in it directly), one forced import per module.
+ALL_MODULES_IMPORTS = vex_cfg_screen_w vex_vsxl vex_strip_x vex_smul8 vex_target_sprite vex_begin_frame \
+        vex_draw_line vex_plot_run vex_clip_line vex_draw_triangle vex_draw_triangle_wire vex_draw_strip \
+        vex_draw_strip3d_wire vex_project vex_draw_mesh_wire vex_transform vex_draw_shape vex_init_video \
+        vex_tab_sq0lo
+$(BUILD)/VECTEST.PRG: $(SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) $(foreach s,$(ALL_MODULES_IMPORTS),-Wl --force-import,$(s)) \
+	    -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
+
 # Same program, but it quits after 10 seconds and prints frame statistics
 $(BUILD)/BENCH.PRG: $(SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/main.s $(LIBFILE)
@@ -218,10 +237,12 @@ SPRITE_CFG = $(DEMOS)/asm/sprite-demo.cfg
 $(BUILD)/vex256:
 	mkdir -p $@
 
-$(BUILD)/vex256/ottervex.o: $(LIB)/src/ottervex.s $(LIB_SRC) | $(BUILD)/vex256
-	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) -D SCREEN_W=256 -D SCREEN_H=200 -l $(BUILD)/vex256/ottervex.lst -o $@ $<
+VEX256_OBJS = $(patsubst %,$(BUILD)/vex256/%.o,$(LIB_MODULES))
 
-$(VEX256): $(BUILD)/vex256/ottervex.o
+$(BUILD)/vex256/%.o: $(LIB)/src/%.s $(LIB_SRC) | $(BUILD)/vex256
+	$(CA65) -t cx16 -g -I $(LIB)/src -I $(LIB)/inc -I $(BUILD) -D SCREEN_W=256 -D SCREEN_H=200 -l $(BUILD)/vex256/$*.lst -o $@ $<
+
+$(VEX256): $(VEX256_OBJS)
 	rm -f $@
 	$(AR65) a $@ $^
 
@@ -257,6 +278,8 @@ $(BUILD)/MESHBENCH.PRG: tests/profile/mesh.s $(BUILD)/teapot.inc $(DEMO_DEPS) | 
 # The library's tables, and the main demo's own
 $(BUILD)/tables.inc: $(LIB)/src/gen_tables.py | $(BUILD)
 	$(PYTHON) $< $@
+
+$(BUILD)/tables_const.inc: $(BUILD)/tables.inc ;     # (written with tables.inc)
 
 $(BUILD)/demo_tables.inc: $(DEMOS)/asm/gen_demo_tables.py | $(BUILD)
 	$(PYTHON) $< $@
@@ -354,7 +377,7 @@ endef
 
 # Runs the test suite in the emulator's testbench mode (headless). TESTS selects
 # suites by name, e.g. "make test TESTS=clip" or "make test TESTS='shapes wire'".
-test: $(BUILD)/VECDEMO.PRG $(BUILD)/CUBE.PRG $(BUILD)/SPHERE.PRG $(BUILD)/helpers.bin $(BUILD)/LINESCTEST.PRG $(BUILD)/LINESCRUN.PRG $(BUILD)/CAPITEST.PRG $(CDEMO_TESTS)
+test: $(BUILD)/VECDEMO.PRG $(BUILD)/VECTEST.PRG $(BUILD)/CUBE.PRG $(BUILD)/SPHERE.PRG $(BUILD)/helpers.bin $(BUILD)/LINESCTEST.PRG $(BUILD)/LINESCRUN.PRG $(BUILD)/CAPITEST.PRG $(CDEMO_TESTS)
 	cd tests && $(PYTHON) run_tests.py $(TESTS)
 
 clean:

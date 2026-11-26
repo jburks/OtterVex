@@ -1,5 +1,5 @@
 ; Library configuration and sizes. Define SCREEN_W, SCREEN_H or ERASE_MODE (e.g.
-; with --asm-define) before including vex.inc to override the defaults.
+; with --asm-define, as the Makefile's VEX_DEFINES does) to override the defaults.
 
 .ifndef SCREEN_W
 SCREEN_W     = 180              ; visible playfield (bitmap rows stay 320 wide)

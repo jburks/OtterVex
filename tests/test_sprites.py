@@ -251,9 +251,9 @@ def run():
             for xs, ys in tris:
                 model = triangle_pixels(xs, ys)
                 begin()
-                tn0 = mc.g(L['ovx_tri_tn'])
+                tn0 = mc.g(L['vex_tri_tn'])
                 env.triangle(xs, ys, 0x55)
-                if mc.g(L['ovx_tri_tn']) != tn0:
+                if mc.g(L['vex_tri_tn']) != tn0:
                     res.fail((tag, 'triangle', xs, ys), ['a sprite triangle was recorded for erasing'])
                 check(('triangle', xs, ys), {p: 5 for p in model} if model else {})
                 want = on_screen(lambda: env.triangle(xs, ys, 0x99, wire=True))

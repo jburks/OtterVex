@@ -31,8 +31,8 @@ def run():
         color = 0x11 * (1 + k % 15)
         mc.m(L['vex_lcolor'], color)
         mc.call('vex_draw_line')
-        got = mc.record(mc.g(L['ovx_ln']) - 1)
-        want = line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end'])
+        got = mc.record(mc.g(L['vex_ln']) - 1)
+        want = line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['vex_plot_end'])
         if got != want:
             res.fail((x0, y0, x1, y1), [f'{f}: got {got[f]} want {want[f]}' for f in got if got[f] != want[f]])
     return res.report(f'{len(cases)} lines')

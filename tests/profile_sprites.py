@@ -67,7 +67,7 @@ def profile(name):
             frames.append({'sample': [yaw, pitch], 'cycles': last - c0, 'stages': stage, 'image': image})
         report = e.call('profile_report', by='symbol', limit=1000)
     entries = report['entries']
-    irq = sum(x['cycles'] for x in entries if x.get('symbol') is None or x['symbol'] == 'ovx_video_irq') + report['other_cycles']
+    irq = sum(x['cycles'] for x in entries if x.get('symbol') is None or x['symbol'] == 'vex_video_irq') + report['other_cycles']
     total = sum(f['cycles'] for f in frames)
     top = [{'symbol': x['symbol'] or x.get('region'), 'cycles': x['cycles'], 'instructions': x['instructions']}
            for x in entries[:14]]

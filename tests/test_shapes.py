@@ -30,7 +30,7 @@ def check_shape(mc, res, addr, r, verts, ops, ang, sc, cx, cy, label, stats):
     Returns the number of vertices compared."""
     L = mc.L
     mc.call('vex_begin_frame')
-    ln0 = mc.g(L['ovx_ln'])
+    ln0 = mc.g(L['vex_ln'])
     mc.set16('vex_shp', addr)
     mc.set16('vex_scx', cx)
     mc.set16('vex_scy', cy)
@@ -71,7 +71,7 @@ def check_shape(mc, res, addr, r, verts, ops, ang, sc, cx, cy, label, stats):
             if kind != 'culled' and (on[cur] and on[op] or clip(pts[cur], pts[op]) is not None):
                 want_lines += 1
             cur = op
-    got_lines = mc.g(L['ovx_ln']) - ln0
+    got_lines = mc.g(L['vex_ln']) - ln0
     if got_lines != want_lines:
         errs.append(f'{got_lines} lines added, want {want_lines}')
     if errs:

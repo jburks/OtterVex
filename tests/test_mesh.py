@@ -114,7 +114,7 @@ def run():
         mc.set16('vex_mesh_ne', len(edges))
         mc.set16('vex_mesh_edges', EDGES)
         mc.m(L['vex_mesh_color'], color)
-        ln0 = mc.g(L['ovx_ln'])
+        ln0 = mc.g(L['vex_ln'])
         mc.call('vex_draw_mesh_wire')
 
         front, proj = projected(pts)
@@ -126,10 +126,10 @@ def run():
                 c = clip(*ends) if ends else None
                 if c is not None:
                     (x0, y0), (x1, y1) = c
-                    want.append(line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end']))
+                    want.append(line_record(x0, y0, x1, y1, mc.g(L['vex_draw_base']), color, L['vex_plot_end']))
         total += len(want)
         crossing += any(front) and not all(front)
-        added = mc.g(L['ovx_ln']) - ln0
+        added = mc.g(L['vex_ln']) - ln0
         errs = []
         if added != len(want):
             errs.append(f'{added} lines added, want {len(want)}')

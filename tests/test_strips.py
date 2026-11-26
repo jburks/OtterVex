@@ -93,9 +93,9 @@ def run_strips():
             bands += 1
             mc.call('vex_begin_frame')
             set_strip(mc, p, 0x33)
-            ln0 = mc.g(L['ovx_ln'])
+            ln0 = mc.g(L['vex_ln'])
             mc.call('vex_draw_strip_wire')
-            edges = mc.g(L['ovx_ln']) - ln0
+            edges = mc.g(L['vex_ln']) - ln0
             if edges != want:
                 res.fail((label, n), [f'{edges} edges drawn, want {want}'])
 
@@ -141,11 +141,11 @@ def run_strips():
         mc.call('vex_begin_frame')
         color = 0x11 * (1 + k % 15)
         set_strip(mc, pts, color)
-        ln0 = mc.g(L['ovx_ln'])
+        ln0 = mc.g(L['vex_ln'])
         mc.call('vex_draw_strip_wire')
-        want = wire_records(pts, mc.g(L['vex_draw_base']), color, L['ovx_line_plot_end'])
+        want = wire_records(pts, mc.g(L['vex_draw_base']), color, L['vex_plot_end'])
         total += len(want)
-        added = mc.g(L['ovx_ln']) - ln0
+        added = mc.g(L['vex_ln']) - ln0
         errs = []
         if added != len(want):
             errs.append(f'{added} lines added, want {len(want)}')
@@ -194,7 +194,7 @@ def run_indexed():
         hashes = []
         for method in ('gather', 'indexed'):
             mc.call('vex_begin_frame')
-            tn0 = mc.g(L['ovx_tri_tn'])
+            tn0 = mc.g(L['vex_tri_tn'])
             if method == 'gather':
                 for ids, col in strips:
                     if len(ids) < 3:
@@ -213,7 +213,7 @@ def run_indexed():
                 mc.m(L['vex_istrip_n'], len(strips))
                 mc.set16('vex_istrip_sizes', SIZES); mc.set16('vex_istrip_index', INDEX); mc.set16('vex_istrip_colors', COLORS)
                 mc.call('vex_draw_strips_indexed')
-            hashes.append((mc.vram_hash(mc.buffer_base(), 150), mc.g(L['ovx_tri_tn']) - tn0))
+            hashes.append((mc.vram_hash(mc.buffer_base(), 150), mc.g(L['vex_tri_tn']) - tn0))
             mc.call('vex_end_frame')
         cases += 1
         if hashes[0] != hashes[1]:

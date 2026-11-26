@@ -1,6 +1,7 @@
 """Shared setup and reference models for the vector engine tests.
 
-Each test runs the built program (build/VECDEMO.PRG, with labels from .sym) in
+Each test runs the built program (build/VECTEST.PRG: the vector demo with every module of
+the library linked; labels from .sym) in
 the emulator's headless testbench mode, calls engine routines directly, reads
 back memory and VRAM, and compares the results with the models below. The models
 reproduce the engine's integer arithmetic exactly, so most comparisons are
@@ -62,8 +63,8 @@ class Machine:
     """The emulator with the program loaded and video initialised."""
 
     def __init__(self, prg=None, sym=None, init=True):
-        prg = prg or os.environ.get('TEST_PRG', os.path.join(BUILD, 'VECDEMO.PRG'))
-        sym = sym or os.environ.get('TEST_SYM', os.path.join(BUILD, 'VECDEMO.sym'))
+        prg = prg or os.environ.get('TEST_PRG', os.path.join(BUILD, 'VECTEST.PRG'))
+        sym = sym or os.environ.get('TEST_SYM', os.path.join(BUILD, 'VECTEST.sym'))
         self.L = {}
         for line in open(sym):
             _, addr, name = line.split()
@@ -145,8 +146,8 @@ class Machine:
 
     def record(self, index):
         """Line record `index` of the current buffer, as a dict of fields."""
-        b = self.g(self.L['ovx_curbuf'])
-        return {f: self.g(self.L[f'ovx_line_lr{b}_' + f] + index) for f in RECORD_FIELDS}
+        b = self.g(self.L['vex_curbuf'])
+        return {f: self.g(self.L[f'vex_line_lr{b}_' + f] + index) for f in RECORD_FIELDS}
 
     def set_triangle(self, xs, ys, color):
         for i in range(3):

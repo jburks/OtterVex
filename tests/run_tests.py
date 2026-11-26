@@ -3,7 +3,7 @@
 
 With no arguments runs every suite; otherwise only those whose module name
 contains one of the arguments (e.g. `clip`, `triangles`). Exits non-zero if any
-suite fails. Expects build/VECDEMO.PRG, build/VECDEMO.sym and build/helpers.bin
+suite fails. Expects build/VECTEST.PRG, build/VECTEST.sym and build/helpers.bin
 to be built (`make test` does this).
 """
 import importlib

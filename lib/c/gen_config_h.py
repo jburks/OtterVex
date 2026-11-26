@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the C header of the library's configuration constants.
 
-    gen_config_h.py out.h lib/vex_config.inc build/tables.inc [NAME=value ...]
+    gen_config_h.py out.h lib/src/vex_config.inc build/tables_const.inc [NAME=value ...]
 
 The values come from the same files the assembler reads, so the header always
 matches the library object built from them. NAME=value arguments are the

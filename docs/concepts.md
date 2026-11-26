@@ -117,7 +117,7 @@ drawing in color 0 erases.
 | 14 | grey | 15 | dark grey |
 
 To use other colors, write your own palette (VRAM `$1FA00`, two bytes per entry) after
-`vex_init_video`, or edit the `ovx_video_palette` table in `lib/src/video.inc` and rebuild the library.
+`vex_init_video`, or edit the `vex_video_palette` table in `lib/src/video.inc` and rebuild the library.
 
 ## Coordinates and clipping
 
@@ -196,9 +196,8 @@ Y and X (see the [Reference](reference.md#low-level-line-routines)).
 
 The library uses 70 bytes of zero page (segment `EXTZP`, `$A9-$EE`, in the `$A9-$FF` area by
 `lib/cx16-ottervex-asm.cfg` and `cx16-asm.cfg`), so the low zero page is yours. Name clashes cannot happen as long as your program
-keeps away from two prefixes: everything public starts with `vex_` (and `VEX_` for the
-constants in `ottervex.inc`), and every other label the library defines starts with
-`ovx_` (`ovx_t`, `ovx_line_core0`, `ovx_tri_slope`...). Today the `ovx_` names do not
-even leave the library's object; the prefix keeps them from colliding if the library is
-ever linked from several objects. All library routines are free to
+keeps away from the `vex_` prefix (and `VEX_` for the constants in `ottervex.inc`):
+every label the library defines starts with it, public or internal (`vex_t`,
+`vex_line_core0`, `vex_tri_slope`...: the library is linked from several objects, one
+per module so a program gets only the modules it uses, which share those names). All library routines are free to
 clobber A, X and Y unless the reference says otherwise.

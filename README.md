@@ -23,14 +23,17 @@ C, and the test suite.
 |---|---|
 | `lib/inc/` | **What a program needs**: `ottervex.inc` (declarations of everything the library exports, and its constants) and `vera.inc` (VERA register equates, optional). |
 | `lib/cx16-ottervex-asm.cfg` | The linker configuration for assembly programs: cc65's `cx16-asm.cfg` with `RODATA`, `DATA` and `BSS` page-aligned, so the library's arrays and tables are. |
-| `lib/src/` | **The library's source**, assembled into `build/ottervex.lib`: `ottervex.s` (the unit), `exports.inc` (its public names), and the modules below. |
+| `lib/src/` | **The library's source**: one module per `<module>.s`, each assembled to its own object in `build/ottervex.lib` (`build/lib/<module>.o`); `vex.inc`, the header every module includes; and the module bodies below. |
 | `lib/c/` | The C interface: `ottervex_c.s` (wrappers, a client of the public interface), `cx16-ottervex.cfg` (linker configuration: upper zero page, page-aligned data), `gen_config_h.py`. |
 
 The modules in `lib/src/`:
 
 | File | Provides |
 |---|---|
-| `vex.inc` | Lists the modules and their order. |
+| `vex.inc` | The common header: VERA registers, settings, `vex_defs.inc` (macros and constants shared by modules), `vex_globals.inc` (the `.global` declarations through which modules share labels). |
+| `core.inc` | Shared state (render target, buffers, triangle inputs, arithmetic scratch) and, in `exports.inc`, the build configuration; every program links it. |
+| `stripdata.inc` | The strip and mesh vertex arrays (`vex_strip_x` ...). |
+| `plot.inc` | The unrolled pixel run shared by lines and filled triangles. |
 | `vex_config.inc` | Sizes and settings (`SCREEN_W`, `SCREEN_H`, `ERASE_MODE`, list sizes). |
 | `vex_zp.inc` | Zero-page variables. |
 | `vertex.inc` | Vertex slots shared by all drawing routines. |
@@ -50,13 +53,14 @@ The modules in `lib/src/`:
 | `video.inc` | Video setup and restore, the VSYNC interrupt, `vex_wait_vsync` (sleeps with `WAI`), `vex_flip`. |
 | `gen_tables.py` | Generates `build/tables.inc` (multiply, sine, row, slope, reciprocal and projection tables). |
 
-The modules share zero-page variables, macros, vertex slots and per-buffer generated
-code, and that sharing is where the speed comes from, so they are assembled together as
-**one object**, `ottervex.o`. Only the names in `exports.inc` leave it, each prefixed
-`vex_`. Every other label in the library starts with `ovx_` (`ovx_<area>_<name>`, e.g.
-`ovx_line_core0`, `ovx_tri_slope`; the shared zero page is `ovx_<name>`), so the library's
-names cannot collide with yours, now or if the library is split into several objects:
-avoid both prefixes in your own names. `ottervex_c.o`, the C wrappers, is a second object in the same
+Each module is **its own object** in `build/ottervex.lib`, so the linker takes only the
+modules a program uses, and the ones those use: a 2D program leaves out the 3D code and
+its arrays (about 6 KB), a program without lines the line records. The modules share
+zero-page variables, macros and vertex slots through the common header and the `.global`
+declarations, with no runtime cost. Every label in the library starts with `vex_`:
+public names, and internal ones (`vex_<area>_<name>`, e.g. `vex_line_core0`,
+`vex_tri_slope`; the shared zero page is `vex_<name>`), which the modules export to
+each other, so avoid the prefix in your own names. `ottervex_c.o`, the C wrappers, is a second object in the same
 `ottervex.lib`; assembly programs do not link it.
 
 ## Using it

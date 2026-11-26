@@ -18,19 +18,19 @@ BUF1    = $A0
 
 VEX_ZP_SEGMENT
 vex_frames:     .res 1              ; incremented by the VSYNC IRQ
-ovx_video_last:       .res 1
+vex_video_last:       .res 1
 
 .segment "BSS"
-ovx_video_oldirq:     .res 2
-ovx_video_save_video: .res 1
-ovx_video_save_hscale: .res 1
-ovx_video_save_vscale: .res 1
-ovx_video_save_l0cfg: .res 1
-ovx_video_save_l0tile: .res 1
-ovx_video_save_l0hs:  .res 1
-ovx_video_save_hstart: .res 1
-ovx_video_save_hstop: .res 1
-ovx_video_save_pal:   .res 32
+vex_video_oldirq:     .res 2
+vex_video_save_video: .res 1
+vex_video_save_hscale: .res 1
+vex_video_save_vscale: .res 1
+vex_video_save_l0cfg: .res 1
+vex_video_save_l0tile: .res 1
+vex_video_save_l0hs:  .res 1
+vex_video_save_hstart: .res 1
+vex_video_save_hstop: .res 1
+vex_video_save_pal:   .res 32
 
 
 .segment "CODE"
@@ -39,28 +39,28 @@ ovx_video_save_pal:   .res 32
 .proc vex_save_state
         stz VERA_CTRL
         lda VERA_DC_VIDEO
-        sta ovx_video_save_video
+        sta vex_video_save_video
         lda VERA_DC_HSCALE
-        sta ovx_video_save_hscale
+        sta vex_video_save_hscale
         lda VERA_DC_VSCALE
-        sta ovx_video_save_vscale
+        sta vex_video_save_vscale
         lda VERA_L0_CONFIG
-        sta ovx_video_save_l0cfg
+        sta vex_video_save_l0cfg
         lda VERA_L0_TILEBASE
-        sta ovx_video_save_l0tile
+        sta vex_video_save_l0tile
         lda VERA_L0_HSCROLL_H
-        sta ovx_video_save_l0hs
+        sta vex_video_save_l0hs
         lda #DCSEL1
         sta VERA_CTRL
         lda VERA_DC_HSTART
-        sta ovx_video_save_hstart
+        sta vex_video_save_hstart
         lda VERA_DC_HSTOP
-        sta ovx_video_save_hstop
+        sta vex_video_save_hstop
         stz VERA_CTRL
-        jsr ovx_video_palette_addr
+        jsr vex_video_palette_addr
         ldx #0
 :       lda VERA_DATA0
-        sta ovx_video_save_pal,x
+        sta vex_video_save_pal,x
         inx
         cpx #32
         bne :-
@@ -72,20 +72,20 @@ ovx_video_save_pal:   .res 32
         ; ($A9-$EE), and BSS is not cleared. Establish it before anything reads it: the
         ; screen as target (not a sprite, whose pending lines vex_target_screen would plot
         ; from records never written), empty line and triangle lists, nothing to erase.
-        stz ovx_curbuf
-        stz ovx_ln
-        stz ovx_fl
-        stz ovx_tgt_scr_ln
-        stz ovx_tri_tn
-        stz ovx_buf_trk_on
+        stz vex_curbuf
+        stz vex_ln
+        stz vex_fl
+        stz vex_tgt_scr_ln
+        stz vex_tri_tn
+        stz vex_buf_trk_on
         ldx #2
-:       stz ovx_buf_needclear,x
+:       stz vex_buf_needclear,x
         dex
         bpl :-
-        stz ovx_buf_lend
-        stz ovx_buf_lend+1
-        stz ovx_buf_tend
-        stz ovx_buf_tend+1
+        stz vex_buf_lend
+        stz vex_buf_lend+1
+        stz vex_buf_tend
+        stz vex_buf_tend+1
         lda #BUF1
         sta vex_draw_base           ; draw into BUF1 while BUF0 is shown
         jsr vex_clear_buffer
@@ -111,7 +111,7 @@ ovx_video_save_pal:   .res 32
         lda #(320 + SCREEN_W) / 4
         sta VERA_DC_HSTOP
         stz VERA_CTRL
-        lda ovx_video_save_video
+        lda vex_video_save_video
         and #$0F                ; keep output mode, show only layer 0
         ora #$10
         sta VERA_DC_VIDEO
@@ -119,9 +119,9 @@ ovx_video_save_pal:   .res 32
         lda #DCSEL2             ; vex_clear_buffer left FX in 4-bit line mode, where a
         sta VERA_CTRL           ; write through DATA0 is a nibble write: turn FX off
         stz FX_CTRL             ; so the palette bytes are written whole
-        jsr ovx_video_palette_addr
+        jsr vex_video_palette_addr
         ldx #0
-:       lda ovx_video_palette,x
+:       lda vex_video_palette,x
         sta VERA_DATA0
         inx
         cpx #32
@@ -137,12 +137,12 @@ ovx_video_save_pal:   .res 32
 .proc vex_install_irq
         sei
         lda CINV
-        sta ovx_video_oldirq
+        sta vex_video_oldirq
         lda CINV+1
-        sta ovx_video_oldirq+1
-        lda #<ovx_video_irq
+        sta vex_video_oldirq+1
+        lda #<vex_video_irq
         sta CINV
-        lda #>ovx_video_irq
+        lda #>vex_video_irq
         sta CINV+1
         cli
         rts
@@ -150,47 +150,47 @@ ovx_video_save_pal:   .res 32
 
 ; The KERNAL handler we chain to acknowledges VSYNC. While a program runs it
 ; leaves VERA's address and FX registers alone (cursor off, mouse off).
-.proc ovx_video_irq
+.proc vex_video_irq
         lda VERA_ISR
         and #1
         beq :+
         inc vex_frames
-:       jmp (ovx_video_oldirq)
+:       jmp (vex_video_oldirq)
 .endproc
 
 .proc vex_restore_state
         sei
-        lda ovx_video_oldirq
+        lda vex_video_oldirq
         sta CINV
-        lda ovx_video_oldirq+1
+        lda vex_video_oldirq+1
         sta CINV+1
         cli
         lda #DCSEL2
         sta VERA_CTRL
         stz FX_CTRL
         stz VERA_CTRL
-        lda ovx_video_save_video
+        lda vex_video_save_video
         sta VERA_DC_VIDEO
-        lda ovx_video_save_hscale
+        lda vex_video_save_hscale
         sta VERA_DC_HSCALE
-        lda ovx_video_save_vscale
+        lda vex_video_save_vscale
         sta VERA_DC_VSCALE
-        lda ovx_video_save_l0cfg
+        lda vex_video_save_l0cfg
         sta VERA_L0_CONFIG
-        lda ovx_video_save_l0tile
+        lda vex_video_save_l0tile
         sta VERA_L0_TILEBASE
-        lda ovx_video_save_l0hs
+        lda vex_video_save_l0hs
         sta VERA_L0_HSCROLL_H
         lda #DCSEL1
         sta VERA_CTRL
-        lda ovx_video_save_hstart
+        lda vex_video_save_hstart
         sta VERA_DC_HSTART
-        lda ovx_video_save_hstop
+        lda vex_video_save_hstop
         sta VERA_DC_HSTOP
         stz VERA_CTRL
-        jsr ovx_video_palette_addr
+        jsr vex_video_palette_addr
         ldx #0
-:       lda ovx_video_save_pal,x
+:       lda vex_video_save_pal,x
         sta VERA_DATA0
         inx
         cpx #32
@@ -199,7 +199,7 @@ ovx_video_save_pal:   .res 32
         jmp CHROUT
 .endproc
 
-.proc ovx_video_palette_addr
+.proc vex_video_palette_addr
         stz VERA_CTRL
         lda #<PALETTE
         sta VERA_ADDR_L
@@ -244,7 +244,7 @@ done:   cli
 .segment "RODATA"
 
 ; Palette entries 0-15: $GB, $0R
-ovx_video_palette:
+vex_video_palette:
         .byte $00,$0              ; 0 black
         .byte $04,$0              ; 1-7 tunnel depth gradient, far to near
         .byte $16,$0

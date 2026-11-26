@@ -2,11 +2,6 @@
 ; exact multiply-and-divide used by clipping and near-plane cutting, and small
 ; fixed-point helpers.
 
-.segment "BSS"
-vex_dd0:        .res 1              ; muldiv: dividend; quotient in vex_dd1:vex_dd0,
-vex_dd1:        .res 1              ; remainder in vex_dd3:vex_dd2
-vex_dd2:        .res 1
-vex_dd3:        .res 1
 .segment "CODE"
 
 ; vex_smul8: signed A * Y -> phi:plo (quarter-square method). Clobbers A, X, Y.
@@ -24,20 +19,20 @@ vex_dd3:        .res 1
         adc vex_m2                  ; vex_m1 + vex_m2 (9-bit)
         tax
         bcs hisum
-        lda ovx_tab_sq0lo,x
+        lda vex_tab_sq0lo,x
         sec
-        sbc ovx_tab_sq0lo,y
+        sbc vex_tab_sq0lo,y
         sta vex_plo
-        lda ovx_tab_sq0hi,x
-        sbc ovx_tab_sq0hi,y
+        lda vex_tab_sq0hi,x
+        sbc vex_tab_sq0hi,y
         sta vex_phi
         bra sign
-hisum:  lda ovx_tab_sq1lo,x
+hisum:  lda vex_tab_sq1lo,x
         sec
-        sbc ovx_tab_sq0lo,y
+        sbc vex_tab_sq0lo,y
         sta vex_plo
-        lda ovx_tab_sq1hi,x
-        sbc ovx_tab_sq0hi,y
+        lda vex_tab_sq1hi,x
+        sbc vex_tab_sq0hi,y
         sta vex_phi
 sign:   lda vex_m1                  ; unsigned -> signed correction
         bpl :+
