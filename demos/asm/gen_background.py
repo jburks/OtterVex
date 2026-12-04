@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The sphere demo's static background (a port of mcpTest's tools/build-background.ps1):
-a light-gray back wall with a magenta grid, and a perspective floor, as 16x16 4bpp tiles
+a light-gray back wall with a magenta grid, and a perspective floor, drawn as lit 3-pixel bars, as 16x16 4bpp tiles
 on a 32x32 map, deduplicated. Writes ca65 source: SCENE_TILE_COUNT, background_map,
 background_tiles, background_tiles_end. Fails past 256 unique tiles.
 
@@ -13,6 +13,9 @@ from decimal import ROUND_HALF_UP, Decimal
 def rnd(v):
     """Round half away from zero (PowerShell's MidpointRounding.AwayFromZero); values here are >= 0."""
     return int(Decimal(repr(v)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+LIGHT, DARK = 11, 12                # palette entries; 14 is the wall, 15 the bars' middle
 
 
 def main(path):
@@ -33,6 +36,18 @@ def main(path):
             right = rnd(304 + 15 * depth)
             for x in range(left, right + 1):
                 px[y * 320 + x] = 15
+    # Bars lit by the shadow's light (behind the observer, to the left, a little below): each
+    # 1-pixel line becomes a 3-pixel bar, light where the pixel down-left of it is wall (left and
+    # bottom faces), dark where the pixel up-right of it is wall (right and top faces).
+    line = {(i % 320, i // 320) for i, c in enumerate(px) if c == 15}
+    bar = {(x + dx, y + dy) for x, y in line for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+           if 0 <= x + dx < 320 and 0 <= y + dy < 240}
+
+    def wall(x, y):
+        return 0 <= x < 320 and 0 <= y < 240 and (x, y) not in bar
+
+    for x, y in bar:
+        px[y * 320 + x] = LIGHT if wall(x - 1, y + 1) else DARK if wall(x + 1, y - 1) else 15
     tiles, ids, tmap = [], {}, bytearray(2048)
     for ty in range(32):
         for tx in range(32):
