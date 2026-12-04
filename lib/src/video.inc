@@ -13,8 +13,6 @@
 CHROUT  = $FFD2
 CINV    = $0314                 ; KERNAL IRQ vector
 
-BUF0    = $00                   ; VRAM high bytes of the two buffers
-BUF1    = $A0
 
 VEX_ZP_SEGMENT
 vex_frames:     .res 1              ; incremented by the VSYNC IRQ
@@ -67,7 +65,82 @@ vex_video_save_pal:   .res 32
         rts
 .endproc
 
+; vex_check_vram: check the VRAM layout (vex_buf0_addr, vex_buf1_addr, vex_scratch_addr:
+; core.inc) and note its regions for vex_target_sprite. Carry clear if it is usable; else
+; carry set and A = VEX_ERR_ALIGN (a buffer not 2 KB aligned, the scratch not 256-byte
+; aligned), VEX_ERR_RANGE or VEX_ERR_OVERLAP. vex_init_video calls it first.
+.proc vex_check_vram
+        lda vex_buf0_addr               ; alignment
+        ora vex_buf1_addr
+        ora vex_scratch_addr
+        bne align
+        lda vex_buf0_addr+1
+        ora vex_buf1_addr+1
+        and #$07
+        bne align
+        ldx #0                          ; regions 0-2, from the three addresses
+        ldy #0
+region: lda vex_buf0_addr,y
+        sta vex_vram_t
+        lda vex_buf0_addr+1,y
+        sta vex_vram_t+1
+        lda vex_buf0_addr+2,y
+        sta vex_vram_t+2
+        lda #<BUF_SIZE
+        sta vex_vram_n
+        lda #>BUF_SIZE
+        sta vex_vram_n+1
+        cpx #2
+        bne :+
+        lda #4                          ; the scratch: 4 bytes
+        sta vex_vram_n
+        stz vex_vram_n+1
+:       jsr vex_vram_set
+        bcs range
+        iny
+        iny
+        iny
+        inx
+        cpx #3
+        bne region
+        ldx #0                          ; no two overlap
+        ldy #1
+        jsr vex_vram_overlap
+        bcs overlap
+        iny
+        jsr vex_vram_overlap
+        bcs overlap
+        inx
+        jsr vex_vram_overlap
+        bcs overlap
+        lda vex_scratch_addr+1          ; usable: the multiplier writes to the scratch
+        sta vex_math_scr_m0             ; (vex_mult_begin's operands, so it costs no more
+        sta vex_math_scr_m1             ; than a fixed address)
+        lda vex_scratch_addr+2
+        sta vex_math_scr_h0
+        ora #$10
+        sta vex_math_scr_h1
+        stz vex_tgt_spr_last+3          ; forget the sprite image last checked (size 0: none)
+        clc
+        rts
+align:  lda #VEX_ERR_ALIGN
+        sec
+        rts
+range:  lda #VEX_ERR_RANGE
+        rts                             ; (carry set)
+overlap:
+        lda #VEX_ERR_OVERLAP
+        rts                             ; (carry set)
+.endproc
+
+; vex_init_video: check the VRAM layout (vex_check_vram: carry set and A = the error if it
+; is not usable, and nothing is changed), then set up the display and the library's state.
+; Carry clear when done.
 .proc vex_init_video
+        jsr vex_check_vram
+        bcc :+
+        rts
+:
         ; The library's state starts out as whatever was in memory: its zero page is BASIC's
         ; ($A9-$EE), and BSS is not cleared. Establish it before anything reads it: the
         ; screen as target (not a sprite, whose pending lines vex_target_screen would plot
@@ -86,14 +159,16 @@ vex_video_save_pal:   .res 32
         stz vex_buf_lend+1
         stz vex_buf_tend
         stz vex_buf_tend+1
-        lda #BUF1
-        sta vex_draw_base           ; draw into BUF1 while BUF0 is shown
+        lda vex_buf0_addr+1         ; clear both buffers, then draw into buffer 1
+        sta vex_draw_base           ; while buffer 0 is shown
+        lda vex_buf0_addr+2
+        sta vex_draw_bank
         jsr vex_clear_buffer
-        lda #BUF0
+        lda vex_buf1_addr+1
         sta vex_draw_base
+        lda vex_buf1_addr+2
+        sta vex_draw_bank
         jsr vex_clear_buffer
-        lda #BUF1
-        sta vex_draw_base
 
         stz VERA_CTRL
         lda #64                 ; 2x scale: 320x240
@@ -101,8 +176,12 @@ vex_video_save_pal:   .res 32
         sta VERA_DC_VSCALE
         lda #$06                ; bitmap, 4bpp
         sta VERA_L0_CONFIG
-        lda #(BUF0 << 8) >> 9   ; tile base = buffer address, width 320
-        sta VERA_L0_TILEBASE
+        lda vex_buf0_addr+1     ; tile base = buffer 0's address bits 16:11, width 320
+        lsr a
+        ldx vex_buf0_addr+2
+        beq :+
+        ora #$80
+:       sta VERA_L0_TILEBASE
         stz VERA_L0_HSCROLL_H   ; palette offset 0
         lda #DCSEL1             ; window: SCREEN_W bitmap pixels (2x scaled),
         sta VERA_CTRL           ; centred in the 640-pixel line
@@ -131,7 +210,9 @@ vex_video_save_pal:   .res 32
         sta VERA_CTRL
         lda #FX_4BIT | FX_LINE
         sta FX_CTRL
-        jmp vex_target_screen       ; draw into the screen (vex_begin_frame does this too)
+        jsr vex_target_screen       ; draw into the screen (vex_begin_frame does this too)
+        clc
+        rts
 .endproc
 
 .proc vex_install_irq
@@ -232,10 +313,22 @@ done:   cli
         stz VERA_CTRL
         lda vex_draw_base
         lsr a                   ; tile base bits 7:2 = VRAM address bits 16:11
-        sta VERA_L0_TILEBASE
+        ldx vex_draw_bank
+        beq :+
+        ora #$80
+:       sta VERA_L0_TILEBASE
+        ldx #3                  ; draw into the other buffer: 1 if this was buffer 0
         lda vex_draw_base
-        eor #BUF0 ^ BUF1
+        cmp vex_buf0_addr+1
+        bne :+
+        lda vex_draw_bank
+        cmp vex_buf0_addr+2
+        beq other
+:       ldx #0
+other:  lda vex_buf0_addr+1,x
         sta vex_draw_base
+        lda vex_buf0_addr+2,x
+        sta vex_draw_bank
         lda #DCSEL2
         sta VERA_CTRL
         rts

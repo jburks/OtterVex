@@ -60,7 +60,7 @@ per buffer, `SPRREC = 64` line records for a sprite target) are in `lib/src/vex_
 
 | Variable | Meaning |
 |---|---|
-| `vex_draw_base` | VRAM high byte of the buffer being drawn: `$00` or `$A0`. Your frame loop toggles it when it flips. |
+| `vex_draw_base`, `vex_draw_bank` | The buffer being drawn: its VRAM address bits 15:8 (`$00` or `$A0` by default) and bit 16. `vex_flip` switches them between the two buffers. |
 | `vex_erase_mode` | `VEX_ERASE_REDRAW` (0), `VEX_ERASE_FILL` (1), `VEX_ERASE_RECT` (2) or `VEX_ERASE_AUTO` (3). May change at any time (it takes effect at the next `vex_begin_frame`). |
 | `vex_dirty_x0`, `vex_dirty_y0`, `vex_dirty_x1`, `vex_dirty_y1` | For `VEX_ERASE_RECT`: the rectangle (inclusive, window pixels) the current frame draws in. The whole window at `vex_begin_frame` (empty with `VEX_ERASE_AUTO`, where it is added to the tracked rectangle); set it during the frame; `vex_end_frame` keeps it for this buffer's next erase. See [Concepts: erasing](concepts.md#erasing). |
 
@@ -71,8 +71,8 @@ window; `vex_begin_frame` calls them, and you can too (for example at startup).
 
 By default everything is drawn into the screen buffer. These routines draw into a
 4bpp **sprite image** instead: 32x32 or 64x64 pixels, anywhere in VRAM at a 32-byte
-aligned address. (Drawing alone would work at 16-byte alignment, but VERA addresses
-sprite images in 32-byte units, so an image at an odd multiple of 16 cannot be shown.) Every drawing routine above then works as usual,
+aligned address, clear of the screen buffers and the scratch and below `$1F9C0`
+(`vex_target_sprite` checks; VERA addresses sprite images in 32-byte units). Every drawing routine above then works as usual,
 with coordinates `0..size-1`, clipping to the sprite, and the projection centred on
 it.
 
@@ -83,7 +83,7 @@ it.
 
 | Routine | Does |
 |---|---|
-| `vex_target_sprite` | Make the image at `vex_spr_addr` the target. Plots anything pending in the old target first. May be called again to move to another sprite. |
+| `vex_target_sprite` | Make the image at `vex_spr_addr` the target. Plots anything pending in the old target first. May be called again to move to another sprite. Refuses (carry set, A = `VEX_ERR_ALIGN`, `VEX_ERR_SIZE`, `VEX_ERR_RANGE` or `VEX_ERR_OVERLAP`, and the target stays as it was) an image that is not 32-byte aligned, not 32 or 64 pixels, runs past `$1F9C0`, or overlaps a screen buffer or the scratch; carry clear when done. |
 | `vex_target_screen` | Back to the screen buffer at `vex_draw_base` (`vex_begin_frame` does this too). |
 | `vex_clear_target` | Blank the whole sprite (or the screen's window): 128 or 512 cache writes. |
 
@@ -441,7 +441,8 @@ library's zero page is 70 bytes (segment `EXTZP`, `$A9-$EE` with
 `lib/cx16-ottervex-asm.cfg` or `cx16-asm.cfg`). The hot arrays and tables are
 page-aligned when the linker configuration aligns `RODATA`, `DATA` and `BSS` (the
 library's configurations do): that keeps indexed reads from crossing pages, at the cost of
-some padding between modules. VRAM `$00000-$136FF` is the two bitmaps and scratch.
+some padding between modules. In VRAM the library uses the two bitmaps and the scratch,
+by default `$00000-$136FF` ([The VRAM layout](#the-vram-layout)).
 
 **Data in banked RAM.** The library never changes the RAM bank (`$00`). Data it reads
 through a pointer - mesh faces and edges (`vex_mesh_faces`, `vex_mesh_edges`), the source
@@ -459,11 +460,42 @@ The library's **video routines** set up the display for a frame loop:
 | Routine | Does |
 |---|---|
 | `vex_save_state` | Remembers the video registers and palette. Call first. |
-| `vex_init_video` | Sets up the two 320x240 4bpp buffers at VRAM `$00000` and `$0A000`, a `VEX_SCREEN_W` x `VEX_SCREEN_H` window, the demos' 16-color palette ([Colors](concepts.md#colors)) and the screen as the render target, and puts the library's own state (target, line and triangle lists) in a known start state whatever memory held before. Call it before any other drawing routine. |
+| `vex_check_vram` | Checks the VRAM layout ([below](#the-vram-layout)): carry clear if usable, else carry set and A = the error. |
+| `vex_init_video` | Checks the VRAM layout (refusing it as `vex_check_vram` does, changing nothing), then sets up the two 320x240 4bpp buffers there (cleared), a `VEX_SCREEN_W` x `VEX_SCREEN_H` window, the demos' 16-color palette ([Colors](concepts.md#colors)) and the screen as the render target, and puts the library's own state (target, line and triangle lists) in a known start state whatever memory held before. Call it before any other drawing routine. |
 | `vex_install_irq` | Chains a VSYNC handler to the KERNAL's that counts `vex_frames` (zero page). |
 | `vex_wait_vsync` | Sleeps the CPU (`WAI`) until the next VSYNC. Needs interrupts enabled. |
-| `vex_flip` | Shows the buffer just drawn and toggles `vex_draw_base`. |
+| `vex_flip` | Shows the buffer just drawn and switches `vex_draw_base`/`vex_draw_bank` to the other one. |
 | `vex_restore_state` | Puts the video state back and clears the screen. |
+
+### The VRAM layout
+
+The two screen buffers and the multiplier scratch go wherever the program puts them,
+set before `vex_init_video` as 17-bit addresses, three bytes each (low, middle, bit 16):
+
+| Variable | Default | Requirement |
+|---|---|---|
+| `vex_buf0_addr` | `$00000` | 2 KB aligned (VERA's bitmap base); `VEX_BUF_SIZE` (38,400) bytes |
+| `vex_buf1_addr` | `$0A000` | the same |
+| `vex_scratch_addr` | `$13600` | 256-byte aligned; 4 bytes |
+
+All three must end at or below `VEX_VRAM_LIMIT` (`$1F9C0`, where VERA's sound, palette
+and sprite attributes start) and must not overlap. `vex_init_video` (and
+`vex_check_vram`) refuse a layout that breaks a rule with carry set and A =
+`VEX_ERR_ALIGN`, `VEX_ERR_RANGE` or `VEX_ERR_OVERLAP`, and change nothing. Change the
+layout only before `vex_init_video`; a buffer may cross `$10000`, and either may sit
+in bank 1 (for example `$16000`, which ends at `$1F600`). Sprite images are checked
+against this layout by `vex_target_sprite`.
+
+```
+        lda #<$16000            ; buffer 1 at $16000: frees $0A000-$135FF for sprites
+        sta vex_buf1_addr
+        lda #>$16000
+        sta vex_buf1_addr+1
+        lda #^$16000
+        sta vex_buf1_addr+2
+        jsr vex_init_video
+        bcs bad_layout          ; A = VEX_ERR_...
+```
 
 The demos' frame loop, `demos/asm/system.inc`, is not part of the library. It defines
 `start`, the loop, and `elapsed` (VSYNCs since the previous frame, zero page),

@@ -159,8 +159,8 @@ picked: ldy #0
         clc
         adc vex_draw_base
         sta vex_tri_a0m
-        lda #0
-        rol a
+        lda vex_draw_bank           ; bit 16
+        adc #0
         bra a0h
 sprite: lda vex_tgt_srow_l,x
         sta vex_tri_a0l

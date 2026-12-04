@@ -20,8 +20,12 @@ ERASE_MODE   = ERASE_FILL       ; default; override with --asm-define ERASE_MODE
 .assert SCREEN_W <= 256, error, "SCREEN_W must be at most 256"
 .assert SCREEN_H <= 240, error, "SCREEN_H must be at most 240"
 
-SCRATCH      = $3600            ; VRAM $13600, just past the second buffer:
-SCRATCH_BANK = 1                ; multiplier results are written here
+; The VRAM layout (the two screen buffers and the multiplier scratch) is chosen at run time:
+; vex_buf0_addr, vex_buf1_addr, vex_scratch_addr (core.inc), checked by vex_init_video.
+SCRATCH      = $00              ; the scratch's low byte: it is 256-byte aligned, so the code
+                                ; addresses its bytes with immediates (#<SCRATCH + n)
+BUF_SIZE     = 38400            ; bytes in a screen buffer (320 x 240, 4 bits a pixel)
+VRAM_LIMIT   = $1F9C0           ; VERA's registers in VRAM (PSG, palette, sprite attributes) start here
 
 MAXVERTS = 32
 MAXSTRIP = 48                   ; triangle strip vertices

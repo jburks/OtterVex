@@ -44,10 +44,23 @@ VEX_MAX_FACES       = 254       ; faces in a mesh
 VEX_FOCAL           = 200       ; perspective focal length
 VEX_Z_NEAR          = 32        ; nearest visible z (camera space)
 VEX_PROJ_SIZE       = 1024      ; z must be below this to project
+VEX_BUF_SIZE        = 38400     ; bytes in a screen buffer (VRAM)
+VEX_VRAM_LIMIT      = $1F9C0    ; VERA's registers in VRAM start here: nothing of the library's may reach past it
+
+; Errors (carry set, A = the error) from vex_init_video / vex_check_vram (the VRAM layout)
+; and vex_target_sprite (the sprite image)
+VEX_ERR_ALIGN       = 1         ; an address is not aligned as required
+VEX_ERR_RANGE       = 2         ; a region runs past VEX_VRAM_LIMIT
+VEX_ERR_OVERLAP     = 3         ; two regions overlap
+VEX_ERR_SIZE        = 4         ; a sprite size other than 32 or 64
 
 ; --- Routines ----------------------------------------------------------------------
 ; Video: set up and restore the display, the VSYNC interrupt (which counts vex_frames), flip
 .import vex_init_video, vex_save_state, vex_install_irq, vex_restore_state
+; The VRAM layout, set before vex_init_video (which checks it; vex_check_vram checks it alone):
+; the two screen buffers (2 KB aligned, VEX_BUF_SIZE bytes each) and the multiplier scratch
+; (256-byte aligned, 4 bytes), 3 bytes each (low, middle, bit 16). Defaults $00000, $0A000, $13600.
+.import vex_buf0_addr, vex_buf1_addr, vex_scratch_addr, vex_check_vram
 .import vex_wait_vsync, vex_flip
 
 ; Frames
@@ -107,7 +120,7 @@ VEX_PROJ_SIZE       = 1024      ; z must be below this to project
 .importzp vex_frames
 
 ; Frame control
-.import vex_draw_base, vex_erase_mode
+.import vex_draw_base, vex_draw_bank, vex_erase_mode
 ; ERASE_RECT: the rectangle (inclusive, window pixels) the frame draws within; set during a
 ; frame, whole window at vex_begin_frame
 .import vex_dirty_x0, vex_dirty_y0, vex_dirty_x1, vex_dirty_y1

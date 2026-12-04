@@ -86,7 +86,8 @@ Every frame is `vex_begin_frame`, your drawing, `vex_end_frame`, then
 
 | Function | Does |
 |---|---|
-| `vex_init()` | Sets up the display (two 320x240 4bpp buffers, the palette) and the VSYNC counter. Call first. |
+| `vex_set_vram(buf0, buf1, scratch)` | Optional, before `vex_init`: the VRAM addresses of the two screen buffers (2 KB aligned, `VEX_BUF_SIZE` bytes each; defaults `0x00000`, `0x0A000`) and the multiplier scratch (256-byte aligned, 4 bytes; default `0x13600`), ending at or below `VEX_VRAM_LIMIT` and not overlapping. Returns 0, or `VEX_ERR_ALIGN`, `VEX_ERR_RANGE` or `VEX_ERR_OVERLAP` (the layout is then unchanged). |
+| `vex_init()` | Sets up the display (two 320x240 4bpp buffers, the palette) and the VSYNC counter. Call first. Returns 0 (or a `VEX_ERR_*` code, doing nothing, if the layout is unusable). |
 | `vex_shutdown()` | Restores the display. Call before returning from `main`. |
 | `vex_begin_frame()` | Erases what was last drawn into this buffer. |
 | `vex_end_frame()` | Finishes the frame's drawing. |
@@ -179,7 +180,10 @@ calling `vex_rotate`.
 
 `vex_target_sprite(addr, size)` makes a 4bpp sprite image of 32x32 or 64x64 pixels
 at VRAM address `addr` (32-byte aligned: VERA shows sprite images only from 32-byte
-boundaries, and `vex_sprite_set` drops the low five bits) the target of every drawing function:
+boundaries; clear of the screen buffers and the scratch, below `VEX_VRAM_LIMIT`) the target
+of every drawing function, and returns 0; otherwise it returns `VEX_ERR_ALIGN`,
+`VEX_ERR_SIZE`, `VEX_ERR_RANGE` or `VEX_ERR_OVERLAP` and the target stays as it was
+(`vex_sprite_set` checks the image's alignment and size the same way):
 coordinates are `0..size-1` and everything clips to the sprite. Colour 0 is
 transparent. `vex_target_screen()` goes back. `vex_clear_target()` blanks the
 target. Sprite drawing is plotted at once and is not erased by `vex_begin_frame`, so

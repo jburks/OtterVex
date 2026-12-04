@@ -18,6 +18,10 @@
 .global vex_near_cut, vex_near_edge3
 .global vex_hook_lflush, vex_hook_lcore, vex_hook_lerase, vex_hook_terase, vex_core_rts
 .global vex_line_install, vex_line_erase, vex_clear_setup, vex_clear_finish
+.global vex_buf0_addr, vex_buf1_addr, vex_scratch_addr, vex_draw_bank, vex_check_vram, vex_tgt_check
+.global vex_vram_sl, vex_vram_sm, vex_vram_sh, vex_vram_el, vex_vram_em, vex_vram_eh, vex_vram_t
+.global vex_vram_n, vex_vram_set, vex_vram_overlap, vex_clear_hinc
+.global vex_math_scr_m0, vex_math_scr_h0, vex_math_scr_m1, vex_math_scr_h1
 .global vex_buf_clear_rect, vex_buf_lend
 .global vex_buf_needclear, vex_buf_rc_ent, vex_buf_rc_g0, vex_buf_rc_off, vex_buf_rc_x0
 .global vex_buf_rc_x1, vex_buf_rc_y0, vex_buf_rc_y1, vex_buf_rc_yend, vex_buf_rect_entry_hi

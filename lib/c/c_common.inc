@@ -13,7 +13,7 @@
 .include "vera.inc"
 .include "ottervex.inc"
 
-.importzp sp, ptr1, tmp1
+.importzp sp, ptr1, tmp1, sreg
 .import incsp1, incsp2, incsp6, addysp
 
 ; --- argument helpers ---------------------------------------------------------
@@ -57,6 +57,35 @@
         ldy #n
         jsr addysp
 .endif
+.endmacro
+
+; GETFAR off, dest: the unsigned long at (sp)+off as a 17-bit VRAM address (3 bytes) to
+; dest; if its top byte is not 0, dest+2 = $FF, which the library's checks reject
+.macro GETFAR off, dest
+        ldy #off
+        lda (sp),y
+        sta dest
+        iny
+        lda (sp),y
+        sta dest+1
+        iny
+        lda (sp),y
+        sta dest+2
+        iny
+        lda (sp),y
+        beq :+
+        lda #$FF
+        sta dest+2
+:
+.endmacro
+
+; RESULT: return the library's result as an unsigned char: 0 if carry is clear, else A
+; (the VEX_ERR_* code)
+.macro RESULT
+        bcs :+
+        lda #0
+:       ldx #0
+        rts
 .endmacro
 
 ; STRIP_CALL target: the strip wrappers (n on the stack, the colour in A)

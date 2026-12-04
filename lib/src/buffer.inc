@@ -57,6 +57,9 @@ vex_buf_rc_g0:      .res 1
         lda vex_buf_rc_y0,x
         pha
         jsr vex_clear_setup
+        lda vex_draw_bank
+        ora #INC_4
+        sta vex_clear_hinc
         plx                     ; X = the first row
 row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start + vex_buf_rc_off, stepping 4 bytes
         clc
@@ -65,9 +68,8 @@ row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start + vex_buf_rc_o
         lda vex_tab_rowhi,x
         adc vex_draw_base
         sta VERA_ADDR_M
-        lda #0
-        rol a
-        ora #INC_4
+        lda vex_clear_hinc          ; bit 16 (+ the carry), stepping 4 bytes
+        adc #0
         sta VERA_ADDR_H
         lda #0                  ; mask 0: write all four cached bytes
         jmp (vex_buf_rc_ent)

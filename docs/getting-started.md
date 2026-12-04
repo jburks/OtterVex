@@ -74,8 +74,8 @@ The program provides two routines, and the label `start` is supplied by `system.
 Any key press ends the program and restores the screen.
 
 To write your own loop, call the library's video routines in the same order:
-`vex_save_state`, `vex_init_video` (the 320x240 4bpp bitmap on layer 0 at VRAM `$00000`
-and `$0A000`, and the palette), `vex_install_irq`; then per frame `vex_begin_frame`, your
+`vex_save_state`, `vex_init_video` (the 320x240 4bpp bitmap on layer 0, by default at VRAM
+`$00000` and `$0A000`, and the palette), `vex_install_irq`; then per frame `vex_begin_frame`, your
 drawing, `vex_end_frame`, `vex_wait_vsync` (sleeps until the next VSYNC) and `vex_flip`;
 and `vex_restore_state` when done. Read `demos/asm/system.inc`; it is short. The palette is
 the demos' palette (see [Colors](concepts.md#colors)); replace it to change colors.
@@ -189,7 +189,8 @@ Two cautions, both visible in the demo:
   VRAM data yourself; the library turns it on again each frame.
 
 Keep sprite images clear of the screen buffers and of the library's scratch bytes
-at VRAM `$13600`: the demo uses `$14000` upward. Sprite 0 belongs to the KERNAL's
+(by default at VRAM `$13600`; `vex_target_sprite` refuses an image that overlaps them):
+the demo uses `$14000` upward. Sprite 0 belongs to the KERNAL's
 mouse pointer, so the demo uses sprites 1 and 2.
 
 Build and run it with `make run-sprites`. See

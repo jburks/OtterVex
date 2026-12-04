@@ -154,8 +154,8 @@ down:   sta vex_ady
         lda vex_tab_rowhi,x
         adc vex_draw_base
         sta .ident(.sprintf("vex_line_lr%d_am", o)),y
-        lda #0
-        rol a                   ; bank bit 16
+        lda vex_draw_bank           ; bank bit 16 (+ the carry: the buffer ends below VRAM_LIMIT)
+        adc #0
         ora vex_nib
         sta vex_nib
 .endif

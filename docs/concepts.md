@@ -8,11 +8,12 @@ shown at 2x scale. Rows are 160 bytes wide. A centred window of `SCREEN_W` x
 black. All coordinates are in window pixels: `(0,0)` is the top-left corner of
 the visible window, x grows right, y grows **down**.
 
-Two bitmap buffers live in VRAM at `$00000` and `$0A000`. One is on screen while
-you draw into the other; `vex_flip` swaps them on VSYNC. A few bytes of scratch at
-VRAM `$13600`, just past the second buffer, receive multiplier results. Keep your
-own VRAM use out of `$00000-$136FF` (the buffers and the scratch) and away from
-the palette and VERA's own areas at the top.
+Two bitmap buffers live in VRAM, by default at `$00000` and `$0A000`. One is on screen
+while you draw into the other; `vex_flip` swaps them on VSYNC. Four bytes of scratch, by
+default at `$13600` just past the second buffer, receive multiplier results. You can put
+all three elsewhere before `vex_init_video` (see the
+[Reference](reference.md#the-vram-layout)); keep your own VRAM use out of them and away
+from VERA's own areas at the top (`$1F9C0` up: sound, palette, sprite attributes).
 
 Drawing uses VERA FX: lines through the line helper, filled triangles through
 the polygon filler, and arithmetic through the multiplier. The library therefore

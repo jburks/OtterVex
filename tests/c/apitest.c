@@ -7,6 +7,7 @@
 unsigned char scenario = 255;               /* (initialised data: start-up does not clear it) */
 signed char results[8];
 int wide[4];                                    /* vex_smul7 results widened to int */
+unsigned char errs[14];                         /* scenario 19: the checking wrappers' results */
 static unsigned char inited;
 
 #define SPR64 0x14000UL
@@ -161,6 +162,24 @@ static void draw(void)
         vex_set_erase_mode(VEX_ERASE_FILL);
         vex_line(0, 239, 100, 0, 0x88);
         break;
+    case 19:                                    /* address checks: errs[] (draws nothing) */
+        errs[0] = vex_set_vram(0x00100UL, 0x0A000UL, 0x13600UL);      /* refused: the layout stays */
+        errs[1] = vex_set_vram(0x00000UL, 0x09000UL, 0x13600UL);
+        errs[2] = vex_set_vram(0x00000UL, 0x0A000UL, 0x1FA00UL);
+        errs[3] = vex_set_vram(0x1000000UL, 0x0A000UL, 0x13600UL);
+        errs[4] = vex_set_vram(0x00000UL, 0x0A000UL, 0x13600UL);      /* (the layout in use) */
+        errs[5] = vex_target_sprite(0x14010UL, 32);
+        errs[6] = vex_target_sprite(SPR32, 48);
+        errs[7] = vex_target_sprite(0x09400UL, 32);
+        errs[8] = vex_target_sprite(0x1000000UL | SPR32, 32);
+        errs[9] = vex_target_sprite(SPR32, 32);
+        vex_target_screen();
+        errs[10] = vex_sprite_set(1, 0x14010UL, 32, 0, 0);
+        errs[11] = vex_sprite_set(1, SPR32, 40, 0, 0);
+        errs[12] = vex_sprite_set(1, 0x20000UL, 32, 0, 0);
+        errs[13] = vex_sprite_set(1, SPR32, 32, 0, 0);
+        vex_sprite_hide(1);
+        break;
     case 12:                                    /* arithmetic: results[] */
         results[0] = vex_smul7(127, 127);
         results[1] = vex_smul7(-100, 100);
@@ -181,7 +200,7 @@ static void draw(void)
 int main(void)
 {
     if (!inited) {
-        vex_init();
+        errs[0] = vex_init();                   /* (0: checked by the harness before scenario 19) */
         inited = 1;
     }
     vex_begin_frame();

@@ -24,11 +24,19 @@ DST = common.SCRATCH               # read-back buffer (32 pages: all of the bank
 SCRATCH_ADDR = 0x13600             # the library's multiplier scratch (4 bytes)
 
 
+BUF1_ADDR = 0x16000                # screen buffer 1, moved out of the way of the images below
+                                   # (vex_target_sprite refuses an image inside a buffer)
+
+
 class Env:
     def __init__(self):
         self.mc = Machine()
         self.mc.m(COPY + 6, DST >> 8)          # patch the read-back helper's destination page
         self.L = self.mc.L
+        for i in range(3):
+            self.mc.m(self.L['vex_buf1_addr'] + i, BUF1_ADDR >> (8 * i))
+        self.mc.call('vex_init_video')
+        assert not self.mc.e.getStatus() & 1, 'vex_init_video refused the layout'
 
     # --- VRAM ---
     def vram(self, addr, n):
@@ -96,14 +104,17 @@ class Env:
     def zero_around(self, addr):
         """Zero the 150 pages containing addr's neighbourhood; returns the first page."""
         page = min((addr >> 8) - 1, 0xFF)
-        keep = self.mc.g(self.L['vex_draw_base'])
+        keep = self.mc.g(self.L['vex_draw_base']), self.mc.g(self.L['vex_draw_bank'])
         self.mc.m(self.L['vex_draw_base'], page)
+        self.mc.m(self.L['vex_draw_bank'], 0)
         self.mc.call('vex_clear_buffer')
-        self.mc.m(self.L['vex_draw_base'], keep)
+        self.mc.m(self.L['vex_draw_base'], keep[0])
+        self.mc.m(self.L['vex_draw_bank'], keep[1])
         return page
 
     def fresh_screen(self):
-        self.mc.m(self.L['vex_draw_base'], 0)       # draw into buffer 0, so the sprites can sit in buffer 1's VRAM
+        self.mc.m(self.L['vex_draw_base'], 0)       # draw into buffer 0 ($00000)
+        self.mc.m(self.L['vex_draw_bank'], 0)
         self.mc.call('vex_begin_frame')
 
     # --- drawing ---
@@ -166,7 +177,7 @@ def run():
     mc, L = env.mc, env.L
     res = Result('sprite targets')
     rng = random.Random(11)
-    targets = [(32, [0x14000, 0x142A0, 0x14010, 0x0FFE0, 0x0F020]),
+    targets = [(32, [0x14000, 0x142A0, 0x14060, 0x0FFE0, 0x0F020]),
                (64, [0x14020, 0x14540, 0x0FFE0, 0x0F7C0])]
     checks = 0
 

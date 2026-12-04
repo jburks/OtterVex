@@ -59,4 +59,10 @@ NV1 = VSLOTS + 6
         lda VERA_DATA1          ; its top byte
 .endmacro
 
+; Errors returned by vex_init_video (vex_check_vram) and vex_target_sprite: carry set, A =
+VEX_ERR_ALIGN   = 1             ; an address is not aligned as required
+VEX_ERR_RANGE   = 2             ; a region runs past VRAM_LIMIT (or starts beyond VRAM)
+VEX_ERR_OVERLAP = 3             ; two regions overlap
+VEX_ERR_SIZE    = 4             ; a sprite size other than 32 or 64
+
 VIS_WRITES = (SCREEN_W / 2 + 3) / 4     ; FX cache writes per row of the window (clear.inc, buffer.inc)

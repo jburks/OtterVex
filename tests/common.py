@@ -113,7 +113,7 @@ class Machine:
         self.m(0x9F22, 0x10 | (addr >> 16))
 
     def buffer_base(self):
-        return self.g(self.L['vex_draw_base']) << 8
+        return self.g(self.L['vex_draw_bank']) << 16 | self.g(self.L['vex_draw_base']) << 8
 
     def vram_hash(self, addr, pages):
         """(hash, sum) of `pages` pages of VRAM from addr, computed by tests/helpers.s."""

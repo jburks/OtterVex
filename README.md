@@ -89,8 +89,8 @@ callbacks, VSYNC, frame report); it is not part of the library. A program with i
 loop calls the library's video routines (`vex_init_video` and the others) or sets up the
 display itself and calls `vex_begin_frame` / `vex_end_frame`.
 
-Display: a 4bpp bitmap with 2× scaling, double buffered at VRAM `$00000` and
-`$0A000`, with a centred `VEX_SCREEN_W` × `VEX_SCREEN_H` window (default 180 × 240).
+Display: a 4bpp bitmap with 2× scaling, double buffered (by default at VRAM `$00000`
+and `$0A000`; the program may choose, see the reference's VRAM layout), with a centred `VEX_SCREEN_W` × `VEX_SCREEN_H` window (default 180 × 240).
 
 ### Inputs for each routine
 

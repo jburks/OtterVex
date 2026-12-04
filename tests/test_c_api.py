@@ -9,7 +9,10 @@ difference in argument passing, data layout or routine selection shows up. Also:
   * the C stack pointer is unchanged by every call (the wrappers pop what they take);
   * the program's zero page ($3C-$7F, which the library must leave alone) is untouched;
   * every scenario that should draw something does (not just two blank screens);
-  * the arithmetic and table wrappers return what the assembly routines do.
+  * the arithmetic and table wrappers return what the assembly routines do;
+  * vex_init returns 0; vex_set_vram, vex_target_sprite and vex_sprite_set return the
+    right error for bad addresses and sizes (and 0 for good ones), and a refused
+    vex_set_vram leaves the layout as it was.
 """
 import os
 
@@ -23,8 +26,11 @@ SPRITES = (('sprite 64x64', 0x14000, 8), ('sprite 32x32', 0x15000, 2))
 SP, ZP_FREE = 0x22, range(0x3C, 0x80)
 SHAPE_AT, FACES_AT, EDGES_AT = SCRATCH, SCRATCH + 0x200, SCRATCH + 0x300     # (banked-RAM test scratch)
 XF_SRC, XF_DST = SCRATCH + 0x400, SCRATCH + 0x500      # transform source arrays and a custom destination (six arrays 16 apart)
-SCENARIOS = list(range(19))
-BLANK = {12}                       # scenarios that draw nothing
+SCENARIOS = list(range(20))
+BLANK = {12, 19}                   # scenarios that draw nothing
+# scenario 19: the checking wrappers' results (tests/c/apitest.c), 1 align, 2 range, 3 overlap, 4 size
+ERRS = [1, 3, 2, 2, 0, 1, 4, 3, 2, 0, 1, 4, 2, 0]
+LAYOUT = bytes([0x00, 0x00, 0x00, 0x00, 0xA0, 0x00, 0x00, 0x36, 0x01])    # vex_buf0_addr .. vex_scratch_addr
 
 
 class Ref:
@@ -241,6 +247,8 @@ def run():
         cm.m(scenario, n)
         cm.call(ENTRY if n == SPEC else '_main', timeout=60)
         ref.frame(n)
+        if n == SPEC and cm.g(cm.L['_errs']) != 0:
+            res.fail('vex_init', [f'returned {cm.g(cm.L["_errs"])}'])
 
         if checked:
             if (cm.g(SP), cm.g(SP + 1)) != sp:
@@ -266,6 +274,13 @@ def run():
             m_a = [s16(ref.mc.g(ref.L['vex_xf_m'] + 2 * i) | ref.mc.g(ref.L['vex_xf_m'] + 2 * i + 1) << 8) for i in range(9)]
             if m_c != m_a or m_c == [0] * 9:
                 res.fail('scenario 14', [f'vex_xf_m after vex_rotate: C {m_c}, assembly {m_a}'])
+        if n == 19:
+            got_e = [cm.g(cm.L['_errs'] + i) for i in range(len(ERRS))]
+            if got_e != ERRS:
+                res.fail('scenario 19', [f'results {got_e}, expected {ERRS}'])
+            layout = bytes(cm.g(cm.L['vex_buf0_addr'] + i) for i in range(9))
+            if layout != LAYOUT:
+                res.fail('scenario 19', [f'layout {layout.hex()} after the refused vex_set_vram calls'])
         if n == 12:
             pairs = [(127, 127), (-100, 100), (50, -127), (-128, -128)]
             exp = [ref.smul7(a, b) for a, b in pairs]

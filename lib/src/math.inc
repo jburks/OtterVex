@@ -59,7 +59,7 @@ sign:   lda vex_m1                  ; unsigned -> signed correction
 .endproc
 
 ; vex_mult_begin: switch FX to multiplier mode. Each cache write through ADDR0
-; stores accumulator + cache product at SCRATCH; ADDR1 reads it back.
+; stores accumulator + cache product at the scratch (vex_scratch_addr); ADDR1 reads it back.
 ; Leaves CTRL = DCSEL 6 with ADDRSEL 1.
 .proc vex_mult_begin
         lda #DCSEL2
@@ -69,20 +69,27 @@ sign:   lda vex_m1                  ; unsigned -> signed correction
         lda #FX_MULT_ENABLE
         sta FX_MULT
         stz VERA_CTRL
-        lda #<SCRATCH
-        sta VERA_ADDR_L
-        lda #>SCRATCH
+        lda #<SCRATCH           ; (the scratch's middle byte and bit 16 are patched into
+        sta VERA_ADDR_L         ; these immediates by vex_check_vram: vex_math_scr_*)
+sm0:    lda #>$13600
         sta VERA_ADDR_M
-        lda #SCRATCH_BANK       ; no increment
+sh0:    lda #^$13600            ; no increment
         sta VERA_ADDR_H
         lda #DCSEL6 | ADDRSEL1  ; cache registers; ADDR registers now mean ADDR1
         sta VERA_CTRL
-        lda #>SCRATCH
+sm1:    lda #>$13600
         sta VERA_ADDR_M
-        lda #$10 | SCRATCH_BANK ; increment 1
+sh1:    lda #$10 | ^$13600      ; increment 1
         sta VERA_ADDR_H
         rts
 .endproc
+
+; The operands vex_check_vram patches with the scratch's address (scoped labels cannot be
+; imported): its middle byte (twice), bit 16, and $10 | bit 16.
+vex_math_scr_m0 = vex_mult_begin::sm0 + 1
+vex_math_scr_h0 = vex_mult_begin::sh0 + 1
+vex_math_scr_m1 = vex_mult_begin::sm1 + 1
+vex_math_scr_h1 = vex_mult_begin::sh1 + 1
 
 ; muldiv: vex_dd1:vex_dd0 = round(cdv * cn / cdu), for 0 <= cn <= cdu < 32768 and
 ; 0 <= cdv < 32768 (so the quotient is at most cdv). The product comes from the

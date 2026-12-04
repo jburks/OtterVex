@@ -3,6 +3,8 @@
 ; vex_clear_target. Its own module so that a program which never calls vex_begin_frame (one
 ; that draws only into sprites) does not link buffer.inc.
 
+.segment "BSS"
+vex_clear_hinc: .res 1              ; vex_clear_visible, vex_buf_clear_rect: bit 16 of the buffer | INC_4
 .segment "CODE"
 
 ; vex_clear_buffer: zero the draw buffer with 32-bit FX cache writes.
@@ -11,7 +13,8 @@
         stz VERA_ADDR_L
         lda vex_draw_base
         sta VERA_ADDR_M
-        lda #INC_4
+        lda vex_draw_bank
+        ora #INC_4
         sta VERA_ADDR_H
         ldy #2                  ; 2 * 150 * 32 writes * 4 bytes = 38400
         lda #0                  ; mask 0: write all four cached bytes
@@ -33,6 +36,9 @@ inner:
 ; aligned; the last write may clear up to 3 bytes beyond the window).
 .proc vex_clear_visible
         jsr vex_clear_setup
+        lda vex_draw_bank
+        ora #INC_4
+        sta vex_clear_hinc
         ldx #0
 row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start, stepping 4 bytes
         sta VERA_ADDR_L
@@ -40,9 +46,8 @@ row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start, stepping 4 by
         clc
         adc vex_draw_base
         sta VERA_ADDR_M
-        lda #0
-        rol a
-        ora #INC_4
+        lda vex_clear_hinc          ; bit 16 (+ the carry), stepping 4 bytes
+        adc #0
         sta VERA_ADDR_H
         lda #0                  ; mask 0: write all four cached bytes
 .repeat ::VIS_WRITES

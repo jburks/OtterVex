@@ -41,12 +41,41 @@
 ; void vex_sprite_set(unsigned char n, unsigned long image, unsigned char size,
 ;                     int x, int y): show sprite n (1-127; sprite 0 is the KERNAL's
 ; mouse pointer) with its 4bpp image at VRAM address `image` (as passed to
-; vex_target_sprite; 32-byte aligned: the low five bits are dropped), size 32 or 64 pixels square, top left at x, y, in front of
-; both layers, palette offset 0. Call it after vex_wait_vsync, so the sprite changes
-; between frames. Turns sprites on.
+; vex_target_sprite; 32-byte aligned), size 32 or 64 pixels square, top left at x, y, in
+; front of both layers, palette offset 0. Call it after vex_wait_vsync, so the sprite
+; changes between frames. Turns sprites on. Returns 0, or (showing nothing) VEX_ERR_ALIGN,
+; VEX_ERR_RANGE (beyond 17 bits) or VEX_ERR_SIZE.
 _vex_sprite_set:
         sta ptr1                ; y
         stx ptr1+1
+        ldy #3                  ; the image: 32-byte aligned, within 17 bits; size 32 or 64
+        lda (sp),y
+        and #$1F
+        beq :+
+        lda #VEX_ERR_ALIGN
+        bra fail
+:       ldy #6
+        lda (sp),y
+        bne range
+        dey
+        lda (sp),y
+        cmp #2
+        bcs range
+        ldy #2
+        lda (sp),y
+        cmp #32
+        beq ok
+        cmp #64
+        beq ok
+        lda #VEX_ERR_SIZE
+        bra fail
+range:  lda #VEX_ERR_RANGE
+fail:   pha
+        POP 8
+        pla
+        ldx #0
+        rts
+ok:
         ldy #7
         lda (sp),y              ; n
         jsr sprite_attr
@@ -104,6 +133,8 @@ _vex_sprite_set:
         POP 8
         lda #DCSEL2
         sta VERA_CTRL
+        lda #0
+        ldx #0
         rts
 
 ; void vex_sprite_hide(unsigned char n): stop showing sprite n.

@@ -27,7 +27,22 @@
 
 /* --- Setup and frames --------------------------------------------------------- */
 
-void vex_init(void);                    /* video, palette, VSYNC counter; call first */
+/* Errors returned by vex_set_vram, vex_init, vex_target_sprite and vex_sprite_set (0 = done) */
+#define VEX_ERR_ALIGN   1               /* an address is not aligned as required */
+#define VEX_ERR_RANGE   2               /* a region runs past VEX_VRAM_LIMIT (or beyond VRAM) */
+#define VEX_ERR_OVERLAP 3               /* two regions overlap */
+#define VEX_ERR_SIZE    4               /* a sprite size other than 32 or 64 */
+#define VEX_BUF_SIZE    38400UL         /* bytes in a screen buffer */
+#define VEX_VRAM_LIMIT  0x1F9C0UL       /* VERA's registers in VRAM start here */
+
+/* The VRAM layout, before vex_init: the two screen buffers (2 KB aligned, VEX_BUF_SIZE
+ * bytes each) and the multiplier scratch (256-byte aligned, 4 bytes), all ending at or
+ * below VEX_VRAM_LIMIT and not overlapping. Defaults 0x00000, 0x0A000, 0x13600. Returns 0,
+ * or a VEX_ERR_* code (the layout is then unchanged). */
+unsigned char __fastcall__ vex_set_vram(unsigned long buf0, unsigned long buf1,
+                                        unsigned long scratch);
+unsigned char vex_init(void);           /* video, palette, VSYNC counter; call first.
+                                           0, or a VEX_ERR_* code (the layout is unusable) */
 void vex_shutdown(void);                /* restore the video state; call last */
 void vex_begin_frame(void);             /* erase the last frame drawn in this buffer */
 void vex_end_frame(void);               /* finish this frame's drawing */
@@ -172,20 +187,23 @@ void __fastcall__ vex_transform_to(const unsigned char *src, unsigned char n,
  * sprite, and colour 0 is transparent. Sprite drawing is plotted at once and is not
  * erased by vex_begin_frame, so call vex_clear_target before redrawing. The screen's
  * own drawing is not disturbed, so this can be done at any point of a frame. Showing
- * the sprite (attributes, tearing) is up to the program. */
-void __fastcall__ vex_target_sprite(unsigned long addr, unsigned char size);
+ * the sprite (attributes, tearing) is up to the program. Returns 0, or a VEX_ERR_* code
+ * (the target is then unchanged): the image must be 32-byte aligned, size 32 or 64, end
+ * at or below VEX_VRAM_LIMIT and not overlap the screen buffers or the scratch. */
+unsigned char __fastcall__ vex_target_sprite(unsigned long addr, unsigned char size);
 void vex_target_screen(void);           /* back to the screen (the default) */
 void vex_clear_target(void);            /* blank the sprite, or the screen's window */
 
 /* Show sprite n (1-127; sprite 0 is the KERNAL's mouse pointer) with its image at
- * VRAM address `image` (as given to vex_target_sprite; 32-byte aligned, the low five bits
- * are dropped), 32 or 64 pixels square, top
+ * VRAM address `image` (as given to vex_target_sprite; 32-byte aligned), 32 or 64 pixels
+ * square, top
  * left at (x, y) in screen coordinates, in front of both layers, palette offset 0.
  * Turns sprites on. Call it just after vex_wait_vsync, so that the sprite changes
  * between frames: drawing into one image while showing another and switching with
  * this avoids tearing. VERA's FX mode is turned off here (the library turns it on
- * again for each frame); if you write VRAM yourself, do the same. */
-void __fastcall__ vex_sprite_set(unsigned char n, unsigned long image,
+ * again for each frame); if you write VRAM yourself, do the same. Returns 0, or (showing
+ * nothing) VEX_ERR_ALIGN, VEX_ERR_RANGE (beyond 17 bits) or VEX_ERR_SIZE. */
+unsigned char __fastcall__ vex_sprite_set(unsigned char n, unsigned long image,
                                  unsigned char size, int x, int y);
 void __fastcall__ vex_sprite_hide(unsigned char n);
 

@@ -30,8 +30,22 @@
 .segment "CODE"
 
 ; vex_target_sprite: draw into the sprite image at vex_spr_addr, vex_spr_size pixels square
-; (32 or 64) from now on. Plots whatever is pending in the current target first.
+; (32 or 64) from now on. Plots whatever is pending in the current target first. The image
+; must be 32-byte aligned, end at or below VRAM_LIMIT and not overlap the screen buffers or
+; the scratch: otherwise carry set, A = VEX_ERR_ALIGN, VEX_ERR_SIZE, VEX_ERR_RANGE or
+; VEX_ERR_OVERLAP, and nothing changes. Carry clear when done.
 .proc vex_target_sprite
+        ldx #3                  ; the image the row tables were built for was checked already
+:       lda vex_spr_addr,x      ; (vex_check_vram forgets it)
+        cmp vex_tgt_spr_last,x
+        bne check
+        dex
+        bpl :-
+        bra checked
+check:  jsr vex_tgt_check
+        bcc checked
+        rts
+checked:
         lda vex_fl                  ; plot pending lines in the old target
         cmp vex_ln
         beq flushed
@@ -78,6 +92,7 @@ insprite:
         bne build
         dex
         bpl :-
+        clc
         rts
 
 build:  ldx #3
@@ -106,7 +121,53 @@ rows:   lda vex_tgt_srow_l,x
         inx
         cpx vex_tgt_maxy
         bne rows
+        clc
         rts
+.endproc
+
+; vex_tgt_check: carry clear if the sprite image at vex_spr_addr, vex_spr_size pixels square,
+; can be drawn into (see vex_target_sprite); else carry set and A = the error. Region 3.
+.proc vex_tgt_check
+        lda vex_spr_addr
+        and #$1F
+        bne align
+        ldy #>(32 * 32 / 2)     ; the image's bytes (a multiple of 256)
+        lda vex_spr_size
+        cmp #32
+        beq :+
+        ldy #>(64 * 64 / 2)
+        cmp #64
+        bne size
+:       sty vex_vram_n+1
+        stz vex_vram_n
+        ldx #2
+:       lda vex_spr_addr,x
+        sta vex_vram_t,x
+        dex
+        bpl :-
+        ldx #3
+        jsr vex_vram_set
+        bcs range
+        ldy #3
+        ldx #0                  ; against the buffers and the scratch
+:       jsr vex_vram_overlap
+        bcs overlap
+        inx
+        cpx #3
+        bne :-
+        clc
+        rts
+align:  lda #VEX_ERR_ALIGN
+        sec
+        rts
+size:   lda #VEX_ERR_SIZE
+        sec
+        rts
+range:  lda #VEX_ERR_RANGE
+        rts                     ; (carry set)
+overlap:
+        lda #VEX_ERR_OVERLAP
+        rts                     ; (carry set)
 .endproc
 
 ; vex_target_screen: draw into the screen buffer at vex_draw_base from now on (the
@@ -123,9 +184,13 @@ flushed:
         lda vex_tgt_scr_ln              ; back to the screen's list
         sta vex_ln
         sta vex_fl
-set:    ldx #0
+set:    ldx #0                  ; curbuf: 1 if drawing into buffer 1, else 0
         lda vex_draw_base
-        beq :+
+        cmp vex_buf1_addr+1
+        bne :+
+        lda vex_draw_bank
+        cmp vex_buf1_addr+2
+        bne :+
         inx
 :       stx vex_curbuf
         jsr vex_hook_lcore              ; (vex_line_set_core)

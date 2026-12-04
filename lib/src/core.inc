@@ -5,7 +5,15 @@
 
 ; Render target and double buffers
 .segment "DATA"
-vex_draw_base:  .byte $A0           ; VRAM high byte of the buffer being drawn
+; The VRAM layout, set by the program before vex_init_video (which checks it): the two
+; screen buffers (2 KB aligned, BUF_SIZE bytes each) and the multiplier scratch (256-byte
+; aligned, 4 bytes), as 17-bit addresses (low, middle, bit 16). They must end at or below
+; VRAM_LIMIT and not overlap. (Kept together, in this order: vex_check_vram.)
+vex_buf0_addr:      .faraddr $00000
+vex_buf1_addr:      .faraddr $0A000
+vex_scratch_addr:   .faraddr $13600
+vex_draw_base:  .byte $A0           ; the buffer being drawn: its address bits 15:8,
+vex_draw_bank:  .byte 0             ;   and bit 16
 vex_buf_trk_on:     .byte 0             ; $80 while the frame being drawn tracks its rectangle (ERASE_AUTO)
 vex_buf_lend:       .byte 0, 0          ; record count drawn into each buffer
 vex_buf_tend:       .byte 0, 0          ; triangle count drawn into each buffer
@@ -78,5 +86,74 @@ vex_hook_lerase: jmp vex_core_rts   ; erase the current buffer's lines vex_rs..v
 vex_hook_terase: jmp vex_core_rts   ; erase the current buffer's triangles (vex_tri_erase)
 .segment "CODE"
 vex_core_rts:   rts
+
+; VRAM regions, for checking addresses (vex_check_vram, vex_target_sprite): region X runs
+; from vex_vram_s*,x to vex_vram_e*,x (exclusive; 17-bit). 0, 1: the screen buffers, 2: the
+; scratch (set by vex_check_vram), 3: the sprite image being checked.
+.segment "BSS"
+vex_vram_sl:    .res 4
+vex_vram_sm:    .res 4
+vex_vram_sh:    .res 4
+vex_vram_el:    .res 4
+vex_vram_em:    .res 4
+vex_vram_eh:    .res 4
+vex_vram_t:     .res 3              ; vex_vram_set: the region's start,
+vex_vram_n:     .res 2              ; and its length
+.segment "CODE"
+
+; vex_vram_set: region X = vex_vram_n bytes from vex_vram_t. Carry set if it starts beyond
+; VRAM or does not end at or below VRAM_LIMIT. Keeps X.
+.proc vex_vram_set
+        lda vex_vram_t+2
+        cmp #2
+        bcs bad                 ; beyond bit 16
+        sta vex_vram_sh,x
+        lda vex_vram_t
+        sta vex_vram_sl,x
+        clc
+        adc vex_vram_n
+        sta vex_vram_el,x
+        lda vex_vram_t+1
+        sta vex_vram_sm,x
+        adc vex_vram_n+1
+        sta vex_vram_em,x
+        lda vex_vram_t+2
+        adc #0
+        sta vex_vram_eh,x
+        lda #<VRAM_LIMIT        ; VRAM_LIMIT - end: a borrow if it ends beyond
+        cmp vex_vram_el,x
+        lda #>VRAM_LIMIT
+        sbc vex_vram_em,x
+        lda #^VRAM_LIMIT
+        sbc vex_vram_eh,x
+        bcc bad
+        clc
+        rts
+bad:    sec
+        rts
+.endproc
+
+; vex_vram_overlap: carry set if regions X and Y overlap (each starts before the other
+; ends). Keeps X and Y.
+.proc vex_vram_overlap
+        lda vex_vram_sl,x       ; start X - end Y: no borrow, X starts after Y ends
+        cmp vex_vram_el,y
+        lda vex_vram_sm,x
+        sbc vex_vram_em,y
+        lda vex_vram_sh,x
+        sbc vex_vram_eh,y
+        bcs apart
+        lda vex_vram_sl,y       ; start Y - end X
+        cmp vex_vram_el,x
+        lda vex_vram_sm,y
+        sbc vex_vram_em,x
+        lda vex_vram_sh,y
+        sbc vex_vram_eh,x
+        bcs apart
+        sec
+        rts
+apart:  clc
+        rts
+.endproc
 
 .segment "CODE"
