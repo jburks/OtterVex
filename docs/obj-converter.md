@@ -184,6 +184,8 @@ face shades and color map only. Lights and normals remain outside the renderer.
 
 ### Sputnik satellite
 
+Model attribution: Sputnik satellite by Poly by Google [CC-BY].
+
 The optional [Sputnik demo](../demos/asm/sputnik.s) shares the spaceship's filled
 renderer, camera depth 330 and default import radius 100. It uses a separate
 8bpp library and generated model in `build/sputnik`: a centered 180x120 window
@@ -254,6 +256,8 @@ No hardware validation yet; the renderer still has no near-plane clipping or
 Z-buffer, and painter ordering is approximate for overlapping faces.
 
 ### Spaceship variants
+
+Model attribution: Spaceship by Liz Reddington [CC-BY].
 
 The optional [spaceship demo](../demos/asm/spaceship.s) uses `build/spaceship.inc`,
 generated with `--prefix ship --normals` and the default radius 100. The filled

@@ -1,5 +1,6 @@
 ; Rotating OBJ spaceship: wireframe, or FILLED with material-colored 8bpp shading
 ; (the default 4bpp build retains neutral gray).
+; Model attribution: Spaceship by Liz Reddington [CC-BY]
 ; Import the model with tools/obj_to_asm.py --prefix ship into build/spaceship.inc.
 ; The indexed filled build needs --normals --materials. Depth sorting and lighting are demo code,
 ; not a general filled-mesh API; the radius-100 model stays ahead of the near plane.
