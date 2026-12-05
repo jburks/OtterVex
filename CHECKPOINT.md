@@ -9,6 +9,42 @@ several demos.
 
 ### Latest update (2026-12-04)
 
+- New `demos/asm/sputnik-clip.s` / `make {build,run,bench,gif}-sputnik-clip`
+  demonstration uses the existing Sputnik model and filled renderer, not sprites.
+  `SPUTNIK_OBJ` import workflow and the separate `build/sputnik` 8bpp library
+  are unchanged. A `TARGET_CLIP` demo option translates actual camera-space
+  vertices through left/right/top/bottom boundaries of the fixed 180x120 target:
+  eight 64-VSYNC legs, center/outside/center for each edge, x ±384 / y ±256,
+  partial and complete disappearance followed by reentry. Camera z remains 330
+  plus the radius-100 rotated model; near/far projection limits stay safe.
+  Existing demos retain their original path, materials, lighting and behavior.
+  Normal/GIF builds run 512 VSYNCs; benchmark runs two cycles (1024).
+- All three clipping programs built with the supplied external
+  `/mnt/c/Users/joe_b/dev/Models/PUSHILIN_satellite.obj` and existing MTL/PNG.
+  Hardware program: `build/sputnik/SPUTNIKCLIP.PRG`.
+  Normal-speed `../x16-emu-stable` capture: **172 frames / 513 VSYNCs =
+  19.96 fps**; `build/sputnik-clip.gif`, 177 pictures / 8.52 s, retimed by the
+  standard workflow; raw: `build/sputnik-clip-raw.gif`.
+  Visually inspected 16 phases in `build/sputnik-clip-inspection.png`: shaded
+  geometry cuts at all four fixed target edges, empty outside intervals,
+  clean reentry and no bottom-border spill. Normal-speed benchmark:
+  **344 frames / 1024 VSYNCs = 20.00 fps**, idle `$18DCCF`, lines `$06D5B5`,
+  maximum `$0775` (`build/sputnik-clip-bench.log`). Picture count is not program FPS.
+- Final validation: `SPUTNIK_CLIP_PRG=$PWD/build/sputnik/SPUTNIKCLIP.PRG
+  TMPDIR=$PWD/build make test TESTS='indexed spaceship'` passed both suites
+  (264 s): existing 4bpp/8bpp renderer frames, indexed bitmap/palette/vertical
+  restoration, generated 144-vertex/240-face clipping fixture and actual
+  60-vertex/92-face satellite. Each clipping model checks all 512 single-VSYNC
+  path steps plus batched elapsed counts across leg/cycle boundaries; 25 frames
+  compare projected coordinates, camera depths, painter order, material lighting
+  and every byte of both buffers (row margins and trailing guard row included).
+  Coverage requires partially/fully outside frames and last-row/column pixels
+  on all four edges, with nonempty center/reentries. `make all`, Python syntax
+  check and `git diff --check` pass. Full library suite was not rerun (no library
+  code changed); no hardware validation yet. Filled near-plane clipping and
+  exact hidden-surface ordering remain existing limitations. Unrelated untracked
+  emulator documents and `bitmagic/` were left untouched; no commits made.
+
 - Sputnik rebuilt with the supplied `PUSHILIN_satellite.png` using
   `--materials --texture-colors`: UV-centroid samples produce flat per-face
   colors, not full texture mapping. The updated `build/sputnik.gif` lasts
@@ -734,6 +770,10 @@ Deferred from the OBJ/spaceship work:
 - **Textures and UVs:** the converter parses texture coordinates but does not emit them.
 - **Library filled-mesh API:** the filled spaceship's projection, depth sorting and lighting are demo code in
   `demos/asm/spaceship.s`; a reusable `vex_` routine does not exist.
+- **Lighting and shading in a higher-level 3D rendering API:** face normals, light direction, shade-to-palette
+  mapping and palette setup (all demo code in `spaceship.s` today) would live in a layer above the core. Design
+  rule: the core triangle renderer (`vex_draw_triangle` and the strip routines) stays purely a renderer, taking
+  a color index and knowing nothing about lights, normals or materials.
 - **Filled-mesh near-plane clipping:** the demo relies on camera depth 330 keeping the model in front of the near plane.
 - **Better hidden-surface handling:** centroid painter's ordering is wrong for intersecting or depth-overlapping triangles.
 - **Hardware validation** of filled-triangle clipping and both spaceship demos (only the earlier demos have run on hardware).

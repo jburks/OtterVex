@@ -36,6 +36,7 @@ SPRITES_SRC = $(DEMOS)/asm/sprites.s $(DEMO_DEPS)
 TEAPOT_SRC = $(DEMOS)/asm/teapot.s $(BUILD)/teapot.inc $(DEMO_DEPS)
 SPACESHIP_SRC = $(DEMOS)/asm/spaceship.s $(BUILD)/spaceship.inc $(DEMO_DEPS)
 SPUTNIK_SRC = $(DEMOS)/asm/sputnik.s $(DEMOS)/asm/spaceship.s $(BUILD)/sputnik.inc $(DEMO_DEPS)
+SPUTNIK_CLIP_SRC = $(DEMOS)/asm/sputnik-clip.s $(SPUTNIK_SRC)
 
 # Every program also gets a listing (.lst), VICE-format labels (.sym, including
 # local labels), a linker map (.map) and cc65 debug info (.dbg: source lines,
@@ -299,6 +300,29 @@ gif-sputnik:
 	$(MAKE) BUILD=build/sputnik VEX_DEFINES='BPP=8' build/sputnik/SPUTNIKGIF.PRG
 	$(call record_gif,build/sputnik/SPUTNIKGIF.PRG,$(BUILD)/sputnik.gif)
 
+$(BUILD)/SPUTNIKCLIP.PRG: $(SPUTNIK_CLIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=512 -o $@ $(DEMOS)/asm/sputnik-clip.s $(LIBFILE)
+
+$(BUILD)/SPUTNIKCLIPBENCH.PRG: $(SPUTNIK_CLIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=1024 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/sputnik-clip.s $(LIBFILE)
+
+$(BUILD)/SPUTNIKCLIPGIF.PRG: $(SPUTNIK_CLIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=512 --asm-define GIFREC -o $@ $(DEMOS)/asm/sputnik-clip.s $(LIBFILE)
+
+build-sputnik-clip:
+	$(MAKE) BUILD=build/sputnik VEX_DEFINES='BPP=8' build/sputnik/SPUTNIKCLIP.PRG
+
+run-sputnik-clip: build-sputnik-clip
+	$(X16EMU) $(EMUFLAGS) -prg build/sputnik/SPUTNIKCLIP.PRG -run
+
+bench-sputnik-clip:
+	$(MAKE) BUILD=build/sputnik VEX_DEFINES='BPP=8' build/sputnik/SPUTNIKCLIPBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg build/sputnik/SPUTNIKCLIPBENCH.PRG -run -echo
+
+gif-sputnik-clip:
+	$(MAKE) BUILD=build/sputnik VEX_DEFINES='BPP=8' build/sputnik/SPUTNIKCLIPGIF.PRG
+	$(call record_gif,build/sputnik/SPUTNIKCLIPGIF.PRG,$(BUILD)/sputnik-clip.gif)
+
 $(BUILD)/INDEXEDTEST.PRG: tests/indexed.s $(DEMO_DEPS) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $< $(LIBFILE)
 
@@ -489,5 +513,6 @@ test: $(BUILD)/VECDEMO.PRG $(BUILD)/VECTEST.PRG $(BUILD)/CUBE.PRG $(BUILD)/VEX25
 clean:
 	rm -rf $(BUILD) tests/__pycache__
 
+.PHONY: build-sputnik-clip run-sputnik-clip bench-sputnik-clip gif-sputnik-clip
 .PHONY: all build-sputnik run-sputnik bench-sputnik gif-sputnik run-cube run-sphere run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
         bench-icosa bench-teapot run-spaceship bench-spaceship gif-spaceship run-spaceship-filled bench-spaceship-filled gif-spaceship-filled profile-xform profile-mesh profile-erase profile-sprites gif gif-sprites gif-strips gif-icosa gif-teapot gif-sphere test clean FORCE

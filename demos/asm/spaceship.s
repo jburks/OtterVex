@@ -75,6 +75,17 @@ YAW_RATE = $00B6                ; one revolution in approximately 360 VSYNCs
 .segment "DATA"
 phase_lo: .byte 0
 phase_hi: .byte 0
+.ifdef TARGET_CLIP
+clip_tick: .byte 0
+clip_leg: .byte 0
+clip_x: .word 0
+clip_y: .word 0
+
+.segment "RODATA"
+; Eight 64-VSYNC legs: center/left/center/right/center/top/center/bottom/center.
+clip_dx: .byte <-6, 6, 6, <-6, 0, 0, 0, 0
+clip_dy: .byte 0, 0, 0, 0, <-4, 4, 4, <-4
+.endif
 
 .segment "CODE"
 .proc animate
@@ -86,10 +97,53 @@ step:   clc
         lda phase_hi
         adc #>YAW_RATE
         sta phase_hi
+.ifdef TARGET_CLIP
+        jsr advance_clip
+.endif
         dex
         bne step
         rts
 .endproc
+
+.ifdef TARGET_CLIP
+; Translate the model, not the target or the already projected screen slots.
+; Radius 100 / CAMZ 330 still bound camera z safely inside the projection table.
+.proc advance_clip
+        ldy clip_leg
+        lda clip_dx,y
+        clc
+        adc clip_x
+        sta clip_x
+        lda clip_dx,y
+        bpl :+
+        lda #$FF
+        bra :++
+:       lda #0
+:       adc clip_x+1
+        sta clip_x+1
+        lda clip_dy,y
+        clc
+        adc clip_y
+        sta clip_y
+        lda clip_dy,y
+        bpl :+
+        lda #$FF
+        bra :++
+:       lda #0
+:       adc clip_y+1
+        sta clip_y+1
+        inc clip_tick
+        lda clip_tick
+        cmp #64
+        bne done
+        stz clip_tick
+        iny
+        tya
+        and #7
+        sta clip_leg
+done:   rts
+.endproc
+.endif
 
 .proc draw_scene
 .ifdef FILLED
@@ -110,6 +164,16 @@ step:   clc
         stz vex_xf_t+1
         stz vex_xf_t+2
         stz vex_xf_t+3
+.ifdef TARGET_CLIP
+        lda clip_x
+        sta vex_xf_t
+        lda clip_x+1
+        sta vex_xf_t+1
+        lda clip_y
+        sta vex_xf_t+2
+        lda clip_y+1
+        sta vex_xf_t+3
+.endif
         lda #<CAMZ
         sta vex_xf_t+4
         lda #>CAMZ

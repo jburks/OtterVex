@@ -134,13 +134,50 @@ for six seconds and report counters; the benchmark uses ten seconds.
 Programs are `build/sputnik/SPUTNIK{,BENCH,GIF}.PRG`; GIF output is
 `build/sputnik.gif` (retimed) and `build/sputnik-raw.gif` (original capture).
 The same painter-ordering and near-plane limitations described below apply.
-The previous gray-only stable-emulator capture measured 120 presented frames / 360 VSYNCs (**19.84 fps**);
+The texture-colored stable-emulator capture measured 120 presented frames / 360 VSYNCs (**19.84 fps**);
 the retimed GIF lasts 5.95 s. Four rotation phases were visually inspected.
 Sputnik has not yet been validated on hardware.
-The texture-colored build/capture remains unvalidated: the local external model
-directory lacks the referenced `PUSHILIN_satellite.png`, so reimport fails explicitly
-rather than silently falling back to gray. These timings and visual observations
-describe the previous gray capture, not the new texture-color path.
+
+#### Filled target-clipping demonstration
+
+```sh
+make build-sputnik-clip SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+make run-sputnik-clip SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+make bench-sputnik-clip SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+make gif-sputnik-clip SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+```
+
+[`sputnik-clip.s`](../demos/asm/sputnik-clip.s) opts into a camera-space
+translation path in the existing filled renderer. Eight 64-VSYNC legs take the
+rotating model center → left → center → right → center → top → center → bottom
+→ center. Horizontal excursions reach ±384 camera units, vertical ones ±256.
+The actual transformed/projected vertices cross the fixed 180x120 target;
+`vex_draw_triangle` clips its filled faces, not a shifted viewport or a fake
+crop. Each excursion includes partial visibility, complete disappearance, and
+reentry. Depth remains 330 plus the radius-100 rotated model, safely ahead of
+the near plane and below the projection table limit. Materials, normal lighting,
+back-face culling, painter sorting and bitmap double buffering are unchanged.
+
+Run/GIF builds finish one 512-VSYNC cycle (~8.6 seconds); the benchmark runs two
+cycles (1024 VSYNCs). Programs are
+`build/sputnik/SPUTNIKCLIP{,BENCH,GIF}.PRG`; captures are
+`build/sputnik-clip.gif` and `build/sputnik-clip-raw.gif`.
+Normal-speed stable-emulator capture: **172 presented frames / 513 VSYNCs =
+19.96 fps**, 177 GIF pictures / 8.52 seconds after retiming. GIF pictures are not
+rendered-frame FPS. A 16-phase contact sheet was visually inspected, including
+all four clipping boundaries, blank outside intervals and reentries.
+
+`make test TESTS=spaceship` covers the shared clipping path with generated
+material-colored geometry, including exact shaded/clipped pixels in both buffers,
+all four last-row/column boundaries, row margins and the trailing guard row.
+To additionally verify the externally built satellite itself:
+
+```sh
+SPUTNIK_CLIP_PRG="$PWD/build/sputnik/SPUTNIKCLIP.PRG" make test TESTS=spaceship
+```
+
+No hardware validation yet; the renderer still has no near-plane clipping or
+Z-buffer, and painter ordering is approximate for overlapping faces.
 
 ### Spaceship variants
 

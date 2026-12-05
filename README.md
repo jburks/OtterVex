@@ -150,6 +150,7 @@ Assembly demos and their data are in `demos/asm/`, the C demos in `demos/c/`.
 | `teapot.s` | Wireframe Utah teapot mesh. |
 | `spaceship.s` | Optional imported OBJ spaceship: wireframe or material-colored filled 3D (`make run-spaceship`, `make run-spaceship-filled SPACESHIP_OBJ=path/to/model.obj`; filled targets build a separate 8bpp library, see `docs/obj-converter.md`). |
 | `sputnik.s` | Optional Sputnik satellite OBJ/MTL/PNG, baking UV texture samples into flat shaded colors in a 120-row double-buffered 8bpp bitmap (no sprites or runtime texture mapping): `make run-sputnik SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj`. |
+| `sputnik-clip.s` | The same filled satellite translated through all four target edges, completely outside and back in: `make run-sputnik-clip SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj` (also `build-`, `bench-`, `gif-sputnik-clip`). |
 | `cube.s` | Filled, tumbling cube drawn into a double-buffered 64x64 sprite over a 320x240 display (`make run-cube`). |
 | `sphere.s` | Filled red/white checkerboard sphere (26 vertices, 48 triangles) bouncing in a sprite over a tiled background (`make run-sphere`; the background is made by `gen_background.py`). |
 

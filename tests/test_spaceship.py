@@ -4,8 +4,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import os
 
-from common import BUILD, H, PROJECT, W, Machine, Result, project, s16, triangle_pixels
+from common import (BUILD, H, PROJECT, W, Machine, Result, clipped_triangle_pixels,
+                    project, s16, triangle_pixels)
 from test_transform import model_matrix, model_transform
 from test_indexed import read_vram
 
@@ -14,10 +16,14 @@ from tools.obj_to_asm import assembly, convert, face_normals, parse_obj
 
 
 def run():
-    return run_variant() & run_variant(indexed=True)
+    passed = run_variant() & run_variant(indexed=True) & run_variant(indexed=True, clipping=True)
+    if os.environ.get("SPUTNIK_CLIP_PRG"):
+        prg = os.environ["SPUTNIK_CLIP_PRG"]
+        passed &= run_clipping(Machine(prg=prg, sym=prg.replace(".PRG", ".sym")))
+    return passed
 
 
-def run_variant(indexed=False):
+def run_variant(indexed=False, clipping=False):
     text = "".join(f"v {x} {y} {8 * (y % 3)}\n" for y in range(9) for x in range(16))
     for y in range(8):
         for x in range(15):
@@ -32,20 +38,24 @@ def run_variant(indexed=False):
     with tempfile.TemporaryDirectory(dir=BUILD) as directory:
         path = Path(directory)
         colors = {"red": (1, 0, 0), "green": (0, 1, 0)} if indexed else None
-        (path / "spaceship.inc").write_text(
+        (path / ("sputnik.inc" if clipping else "spaceship.inc")).write_text(
             assembly(mesh, "ship", normals=True, colors=colors), encoding="ascii")
         prg, sym = path / "SHIPTEST.PRG", path / "SHIPTEST.sym"
         subprocess.run([cl65, "-t", "cx16", "-C", str(Path(PROJECT) / "lib/cx16-ottervex-asm.cfg"),
-                        "-u", "__EXEHDR__", "-g", "--asm-define", "FILLED",
+                        "-u", "__EXEHDR__", "-g",
+                        *([] if clipping else ["--asm-define", "FILLED"]),
                         "--asm-define", f"VEX_BPP={8 if indexed else 4}",
                         "--asm-include-dir", directory,
                         "--asm-include-dir", str(Path(PROJECT) / "lib/inc"),
                         "--asm-include-dir", str(Path(PROJECT) / "demos/asm"),
                         "--asm-include-dir", str(libdir), "-Ln", str(sym),
                         "-m", str(prg.with_suffix(".map")), "-o", str(prg),
-                        str(Path(PROJECT) / "demos/asm/spaceship.s"),
+                        str(Path(PROJECT) / "demos/asm" /
+                            ("sputnik-clip.s" if clipping else "spaceship.s")),
                         str(libdir / "ottervex.lib")], check=True)
         mc = Machine(prg=str(prg), sym=str(sym))
+        if clipping:
+            return run_clipping(mc)
         labels = mc.L
 
         def read(name, count):
@@ -119,3 +129,104 @@ def run_variant(indexed=False):
                 res.fail((yaw, "filled pixels"),
                          [f"{len(wrong)} mismatches; first {wrong[:3]}; {len(pixels)} modeled pixels"])
     return res.report(f"{n} faces, stable 16-bit radix sorting, two shaded frames pixel-exact")
+
+
+def run_clipping(mc):
+    """Exercise the actual VSYNC path and compare the linked model's clipped, shaded pixels."""
+    labels = mc.L
+    res = Result("filled target-clipping demo")
+    nv = (labels["ship_faces"] - labels["ship_src"]) // 6
+    nf = (labels["ship_edges"] - labels["ship_faces"]) // 3
+
+    def read(name, count):
+        return [mc.g(labels[name] + i) for i in range(count)]
+
+    def vectors(name, count):
+        data = read(name, 6 * count)
+        return [tuple(s16(data[(2 * axis) * count + i] |
+                          data[(2 * axis + 1) * count + i] << 8)
+                      for axis in range(3)) for i in range(count)]
+
+    vertices, normals = vectors("ship_src", nv), vectors("ship_normals", nf)
+    face_data = read("ship_faces", 3 * nf)
+    faces = [tuple(face_data[i:i + 3]) for i in range(0, 3 * nf, 3)]
+    materials = read("ship_face_material", nf)
+    offsets = [(0, 0), (-384, 0), (0, 0), (384, 0), (0, 0),
+               (0, -256), (0, 0), (0, 256), (0, 0)]
+    steps = [(-6, 0), (6, 0), (6, 0), (-6, 0),
+             (0, -4), (0, 4), (0, 4), (0, -4)]
+    partial, outside, borders, bases = set(), set(), set(), set()
+    # Include departure, fully outside, return and center in every excursion.
+    samples = {0, 512} | {leg * 64 + tick for leg in range(8) for tick in (16, 32, 64)}
+    for time in range(513):
+        leg, tick = divmod(time % 512, 64)
+        tx, ty = (offsets[leg][i] + steps[leg][i] * tick for i in range(2))
+        actual = tuple(s16(mc.g(labels[name]) | mc.g(labels[name] + 1) << 8)
+                       for name in ("clip_x", "clip_y"))
+        if actual != (tx, ty) or read("clip_leg", 1)[0] != leg or read("clip_tick", 1)[0] != tick:
+            res.fail(time, [f"path {actual} != {(tx, ty)} or leg/tick wrong"])
+        if time in samples:
+            yaw = ((time * 0xB6) & 65535) >> 8
+            matrix = model_matrix(yaw, 14)
+            camera = model_transform(matrix, (tx, ty, 330), vertices)
+            screen = [(p[0], p[1] - 60) for p in (project(*v) for v in camera)]
+            light = model_transform(matrix, (0, 0, 0), normals)
+            colors = [materials[i] + (min(127, max(0, -v[2])) >> 4)
+                      for i, v in enumerate(light)]
+            order = sorted(range(nf), key=lambda i: sum(camera[v][2] for v in faces[i]))
+            want = bytearray(320 * 121)
+            for i in reversed(order):
+                points = [screen[v] for v in faces[i]]
+                mask = clipped_triangle_pixels([p[0] for p in points],
+                                               [p[1] for p in points], W, 120)
+                for x, y in mask:
+                    want[y * 320 + x] = colors[i]
+                    if x == 0:
+                        borders.add("left")
+                    if x == W - 1:
+                        borders.add("right")
+                    if y == 0:
+                        borders.add("top")
+                    if y == 119:
+                        borders.add("bottom")
+            mc.call("vex_begin_frame")
+            mc.call("draw_scene")
+            mc.call("vex_end_frame")
+            bases.add(mc.buffer_base())
+            got = read_vram(mc, mc.buffer_base(), len(want))
+            actual_screen = [(s16(mc.g(labels["vex_vsxl"] + i) | mc.g(labels["vex_vsxh"] + i) << 8),
+                              s16(mc.g(labels["vex_vsy"] + i) | mc.g(labels["vex_vsyh"] + i) << 8))
+                             for i in range(nv)]
+            if actual_screen != screen or not all(32 <= v[2] < 1024 for v in camera):
+                res.fail(time, ["transformed/projected vertices differ or unsafe camera depth"])
+            depths = [s16(mc.g(labels["vex_strip_z"] + i) |
+                          mc.g(labels["vex_strip_zh"] + i) << 8) for i in range(nv)]
+            if depths != [v[2] for v in camera]:
+                res.fail(time, ["normal lighting overwrote camera depths"])
+            if read("face_order", nf) != order or read("face_colors", nf) != colors:
+                res.fail(time, ["painter ordering or material/normal lighting differs"])
+            if got != want:
+                wrong = [i for i, (a, b) in enumerate(zip(got, want)) if a != b]
+                res.fail(time, [f"{len(wrong)} pixel mismatches including row margins/guard; first {wrong[:3]}"])
+            edge = ("left", "right", "top", "bottom")[leg // 2]
+            off = any(x < 0 or x >= W or y < 0 or y >= 120 for x, y in screen)
+            if any(want) and off:
+                partial.add(edge)
+            if not any(want) and off:
+                outside.add(edge)
+            if time % 128 == 0 and not any(want):
+                res.fail(time, ["center/reentry frame is empty"])
+            mc.call("vex_flip")
+        if time < 512:
+            mc.m(labels["elapsed"], 1)
+            mc.call("animate")
+    edges = {"left", "right", "top", "bottom"}
+    if partial != edges or outside != edges or borders != edges or len(bases) != 2:
+        res.fail("coverage", [f"partial={partial}, outside={outside}, borders={borders}, buffers={bases}"])
+    # Elapsed VSYNCs must be consumed even across segment/cycle boundaries.
+    for count in (63, 2, 127, 255, 65):
+        mc.m(labels["elapsed"], count)
+        mc.call("animate")
+    if read("clip_leg", 1) != [0] or read("clip_tick", 1) != [0] or read("clip_x", 4) != [0] * 4:
+        res.fail("batched elapsed", ["one 512-VSYNC cycle did not return to origin"])
+    return res.report(f"{nv} vertices/{nf} faces, 512-VSYNC path, {len(samples)} pixel-exact frames, both buffers/guard")
