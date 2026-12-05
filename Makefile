@@ -303,6 +303,17 @@ $(BUILD)/SPACESHIPFILLEDBENCH.PRG: $(SPACESHIP_SRC) | $(BUILD)
 $(BUILD)/SPACESHIPFILLEDGIF.PRG: $(SPACESHIP_SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define FILLED --asm-define AUTOEXIT=360 --asm-define GIFREC -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
 
+$(BUILD)/SPACESHIPINTERACTIVE.PRG: $(DEMOS)/asm/spaceship-interactive.s $(DEMOS)/asm/spaceship_controls.inc $(SPACESHIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $(DEMOS)/asm/spaceship-interactive.s $(LIBFILE)
+
+build-spaceship-interactive:
+	$(MAKE) BUILD=build/indexed VEX_DEFINES='BPP=8' build/indexed/SPACESHIPINTERACTIVE.PRG
+
+run-spaceship-interactive: build-spaceship-interactive
+	$(X16EMU) $(EMUFLAGS) -prg build/indexed/SPACESHIPINTERACTIVE.PRG -run
+
+.PHONY: build-spaceship-interactive run-spaceship-interactive
+
 # Like spaceship, Sputnik is an optional external OBJ/MTL, never a bundled asset.
 SPUTNIK_OBJ ?=
 ifneq ($(SPUTNIK_OBJ),)

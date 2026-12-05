@@ -153,6 +153,7 @@ Assembly demos and their data are in `demos/asm/`, the C demos in `demos/c/`.
 | `icosa.s` | Perspective icosahedron with near-plane clipping. |
 | `teapot.s` | Wireframe Utah teapot mesh; optional depth-cued gray (`make run-teapot-shaded`) or face-lit gray (`make run-teapot-lit`); both also have `build-`, `bench-`, `gif-` targets. |
 | `spaceship.s` | Optional imported OBJ spaceship: wireframe, depth-cued gray (`make run-spaceship-shaded`), face-lit gray (`make run-spaceship-lit`, import with `--normals`), or material-colored filled 3D (`make run-spaceship`, `make run-spaceship-filled SPACESHIP_OBJ=path/to/model.obj`; filled targets build a separate 8bpp library, see `docs/obj-converter.md`). |
+| `spaceship-interactive.s` | Separate interactive 8bpp filled spaceship with brighter materials: held W/S pitch, A/D roll, Q/E yaw about ship-local axes; Escape exits (`make run-spaceship-interactive`). |
 | `sputnik.s` | Optional Sputnik satellite OBJ/MTL/PNG, baking UV texture samples into flat shaded colors in a 120-row double-buffered 8bpp bitmap (no sprites or runtime texture mapping): `make run-sputnik SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj`. |
 | `sputnik-clip.s` | The same filled satellite translated through all four target edges, completely outside and back in: `make run-sputnik-clip SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj` (also `build-`, `bench-`, `gif-sputnik-clip`). |
 | `cube.s` | Filled, tumbling cube drawn into a double-buffered 64x64 sprite over a 320x240 display (`make run-cube`). |
@@ -180,6 +181,7 @@ make profile-mesh-lit                             # face shade overhead and demo
 python3 tests/profile_sprites.py [--save NAME] [--compare NAME]   # cube/sphere frames, per stage
 make gif | gif-sprites | gif-strips | gif-icosa | gif-teapot | gif-sphere
 make run-spaceship | run-spaceship-filled    # after OBJ import; six-second runs
+make run-spaceship-interactive              # held-key flight controls; Escape exits
 make gif-spaceship | gif-spaceship-filled    # normal-speed, playback-retimed GIFs
 make test               # all suites; make test TESTS=clip for a filter
 make clean

@@ -7,6 +7,27 @@ session that owns the library; the repo's markdown files are updated with it.)
 The project is an **original vector graphics engine** for the X16/OtterX, with
 several demos.
 
+### Interactive filled spaceship (2026-12-05)
+
+- Separate `spaceship-interactive.s` entry / `make {build,run}-spaceship-interactive`
+  produces `build/indexed/SPACESHIPINTERACTIVE.PRG` with the brighter material
+  palette. Existing rotating, wireframe and Sputnik demos remain unchanged.
+- Held physical US-layout W/S pitch down/up; A/D roll counter-clockwise/clockwise;
+  Q/E yaw left/right. Opposite keys cancel; simultaneous axes are supported.
+  Initial pose matches the rotating demo; Escape restores keyboard/IRQ/video state.
+  Pitch and yaw directions were inverted after user feedback; roll is unchanged.
+- Demo-only normalized Q14 quaternion supplies the existing 8.8 transform.
+  Rotations right-multiply about local ship axes; pending pitch/yaw/roll apply
+  in that order. IRQ-timed 1/256-turn steps run at about 60 degrees/second
+  (60.16 at VGA VSYNC), including short holds between rendered frames.
+- `make all` and `make test TESTS=spaceship` passed (157 s), including held/released
+  keys, repeat, simultaneous local axes, speed, 5,000-step norm/orthogonality,
+  projected geometry, static idle pose, and real PS/2 events through the R49
+  KERNAL hook. Escape restores both hooks and the full palette.
+  The actual 242-face model also passed the live keyboard/exit checks; a combined
+  yaw/pitch pose was visually inspected.
+  Python editor checks were unavailable; the test file executed successfully.
+
 ### Brighter filled spaceship (2026-12-05)
 
 - The regular 8bpp filled spaceship doubles material RGB channels, saturating

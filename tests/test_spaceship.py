@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import os
+import math
 
 from common import (BUILD, H, PROJECT, W, Machine, Result, clipped_triangle_pixels,
                     project, s16, triangle_pixels)
@@ -18,14 +19,15 @@ from tools.obj_to_asm import assembly, convert, face_normals, parse_obj
 def run():
     passed = run_variant() & run_variant(indexed=True) & run_variant(indexed=True, clipping=True)
     passed &= run_variant(lit=True) & run_variant(indexed=True, lit=True)
+    passed &= run_variant(indexed=True, interactive=True)
     if os.environ.get("SPUTNIK_CLIP_PRG"):
         prg = os.environ["SPUTNIK_CLIP_PRG"]
         passed &= run_clipping(Machine(prg=prg, sym=prg.replace(".PRG", ".sym")))
     return passed
 
 
-def run_variant(indexed=False, clipping=False, lit=False):
-    width = 17 if lit else 16
+def run_variant(indexed=False, clipping=False, lit=False, interactive=False):
+    width = 8 if interactive else (17 if lit else 16)
     text = "".join(f"v {x} {y} {8 * (y % 3)}\n" for y in range(9) for x in range(width))
     for y in range(8):
         for x in range(width - 1):
@@ -50,6 +52,7 @@ def run_variant(indexed=False, clipping=False, lit=False):
         subprocess.run([cl65, "-t", "cx16", "-C", str(Path(PROJECT) / "lib/cx16-ottervex-asm.cfg"),
                         "-u", "__EXEHDR__", "-g",
                         *([] if clipping else ["--asm-define", "WIRE_LIT" if lit else "FILLED"]),
+                        *(["--asm-define", "INTERACTIVE"] if interactive else []),
                         "--asm-define", f"VEX_BPP={8 if indexed else 4}",
                         "--asm-include-dir", directory,
                         "--asm-include-dir", str(Path(PROJECT) / "lib/inc"),
@@ -64,6 +67,8 @@ def run_variant(indexed=False, clipping=False, lit=False):
             return run_clipping(mc)
         if lit:
             return run_wire_lighting(mc, mesh, indexed)
+        if interactive:
+            return run_interactive(mc, mesh) & run_interactive_keyboard(str(prg), str(sym))
         labels = mc.L
 
         def read(name, count):
@@ -154,6 +159,193 @@ def check_material_palette(mc, res, yaw):
     if read_vram(mc, 0x1FA00, len(palette)) != palette:
         res.fail((yaw, "filled material intensity"),
                  ["palette differs from doubled, saturated RGB channels"])
+
+
+def run_interactive(mc, mesh):
+    res = Result("interactive filled spaceship")
+    mc.e.setStatus(0x24)
+
+    def read_words(name, count):
+        return [s16(mc.g(mc.L[name] + 2 * i) | mc.g(mc.L[name] + 2 * i + 1) << 8)
+                for i in range(count)]
+
+    def vector(address):
+        return mc.g(address) | mc.g(address + 1) << 8
+
+    old_key, old_irq = vector(0x032E), vector(0x0314)
+    mc.call("controls_init")
+    initial = [mc.g(mc.L["control_quat"] + i) for i in range(8)]
+
+    def reset():
+        for i, byte in enumerate(initial):
+            mc.m(mc.L["control_quat"] + i, byte)
+        for name, count in (("control_pending", 6), ("control_phase", 1),
+                            ("control_held", 1), ("control_exit", 1)):
+            for i in range(count):
+                mc.m(mc.L[name] + i, 0)
+
+    def key(code):
+        mc.e.setA(code)
+        mc.call("controls_key")
+
+    def ticks(count):
+        for _ in range(count):
+            mc.call("controls_tick")
+
+    def quaternion():
+        return [value / 16384 for value in read_words("control_quat", 4)]
+
+    def multiply(a, b):
+        w, x, y, z = a
+        v, i, j, k = b
+        return (w * v - x * i - y * j - z * k,
+                w * i + x * v + y * k - z * j,
+                w * j - x * k + y * v + z * i,
+                w * k + x * j - y * i + z * v)
+
+    def rotation(axis, steps):
+        half = steps * math.pi / 256
+        q = [math.cos(half), 0, 0, 0]
+        q[axis + 1] = math.sin(half)
+        return q
+
+    def check_orientation(case, expected):
+        actual = quaternion()
+        norm = math.sqrt(sum(v * v for v in actual))
+        wanted_norm = math.sqrt(sum(v * v for v in expected))
+        dot = abs(sum(a * b for a, b in zip(actual, expected)) / (norm * wanted_norm))
+        error = math.degrees(2 * math.acos(min(1, dot)))
+        if abs(norm - 1) > 0.001 or error > 0.5:
+            res.fail(case, [f"norm {norm:.6f}, orientation error {error:.3f} degrees"])
+        w, x, y, z = (v / norm for v in actual)
+        wanted_matrix = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+                         2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+                         2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]
+        mc.call("controls_matrix")
+        matrix = read_words("vex_xf_m", 9)
+        if any(abs(a - round(b * 256)) > 1 for a, b in zip(matrix, wanted_matrix)):
+            res.fail((case, "rotation matrix"), ["matrix differs from normalized quaternion geometry"])
+
+    start = quaternion()
+    mc.call("controls_matrix")
+    if read_words("vex_xf_m", 9) != model_matrix(0, 14):
+        res.fail("initial pose", ["does not match rotating demo yaw 0/pitch 14"])
+    keys = ((0x12, 1, 0, -1), (0x20, 2, 0, 1), (0x1F, 4, 2, -1),
+            (0x21, 8, 2, 1), (0x11, 16, 1, -1), (0x13, 32, 1, 1))
+    for code, bit, axis, direction in keys:
+        reset()
+        key(code)
+        key(code)
+        if mc.g(mc.L["control_held"]) != bit:
+            res.fail((code, "held/repeat"), ["key-down or typematic repeat changed held state"])
+        ticks(90)
+        key(code | 0x80)
+        ticks(90)
+        pending = read_words("control_pending", 3)
+        expected_steps = [0, 0, 0]
+        expected_steps[axis] = direction * 64
+        if pending != expected_steps or mc.g(mc.L["control_held"]):
+            res.fail((code, "release"), [f"pending {pending}, expected {expected_steps}"])
+        mc.call("animate")
+        check_orientation(code, multiply(start, rotation(axis, direction * 64)))
+
+    reset()
+    key(0x12)
+    key(0x20)
+    ticks(90)
+    mc.call("animate")
+    if quaternion() != start:
+        res.fail("opposite keys", ["W+S did not cancel"])
+    reset()
+    for code in (0x12, 0x11, 0x21):
+        key(code)
+    ticks(90)
+    mc.call("animate")
+    wanted = start
+    for axis, steps in enumerate((-64, -64, 64)):
+        wanted = multiply(wanted, rotation(axis, steps))
+    check_orientation("simultaneous local pitch/yaw/roll", wanted)
+
+    reset()
+    key(0x12)
+    ticks(360)
+    steps = read_words("control_pending", 3)[0]
+    rate = abs(steps) * 360 / 256 * 59.5238095 / 360
+    if abs(rate - 60) > 0.3:
+        res.fail("held-key rate", [f"{rate:.3f} degrees/second, expected about 60"])
+    reset()
+    mc.set16("control_pending", 5000)
+    mc.call("animate")
+    norm = sum(v * v for v in quaternion())
+    if abs(norm - 1) > 0.002:
+        res.fail("long rotation", [f"squared quaternion norm drifted to {norm}"])
+    mc.call("controls_matrix")
+    matrix = read_words("vex_xf_m", 9)
+    for i in range(3):
+        for j in range(3):
+            dot = sum(matrix[k * 3 + i] * matrix[k * 3 + j] for k in range(3)) / 65536
+            if abs(dot - (1 if i == j else 0)) > 0.015:
+                res.fail("long rotation matrix", [f"column dot({i},{j}) = {dot}"])
+    before = quaternion()
+    mc.m(mc.L["phase_hi"], 123)
+    for _ in range(2):
+        mc.call("vex_begin_frame")
+        mc.call("draw_scene")
+        mc.call("vex_end_frame")
+        camera = model_transform(matrix, (0, 0, 330), mesh.vertices)
+        screen = [project(*p) for p in camera]
+        expected = [(p[0], p[1] - (H - 120) // 2) for p in screen]
+        projected = [(s16(mc.g(mc.L["vex_vsxl"] + i) | mc.g(mc.L["vex_vsxh"] + i) << 8),
+                      s16(mc.g(mc.L["vex_vsy"] + i) | mc.g(mc.L["vex_vsyh"] + i) << 8))
+                     for i in range(len(camera))]
+        if projected != expected or quaternion() != before:
+            res.fail("interactive render", ["projection differs or idle scene rotates automatically"])
+        check_material_palette(mc, res, "interactive")
+    key(0x6E)
+    key(0xEE)
+    if mc.g(mc.L["control_exit"]) != 1:
+        res.fail("Escape", ["exit did not remain latched after a quick press/release"])
+    mc.call("controls_restore")
+    if (vector(0x032E), vector(0x0314)) != (old_key, old_irq):
+        res.fail("hook restoration", ["keyboard/IRQ vectors were not restored"])
+    return res.report("six held keys, release/repeat, simultaneous local axes, speed, drift, render, Escape")
+
+
+def run_interactive_keyboard(prg, sym):
+    from x16mcp import Emu
+
+    res = Result("interactive keyboard integration")
+    with Emu() as emu:
+        emu.load(prg, sym)
+        old_key = emu.peek(0x032E, 2)
+        old_irq = emu.peek(0x0314, 2)
+        old_palette = bytes.fromhex(emu.call("read_memory", space="vram",
+                                            address=0x1FA00, count=512)["hex"])
+        emu.call("load_prg", path=prg, run=True)
+        emu.call("run_frames", frames=90)
+        initial = emu.peek("control_quat", 8)
+        if emu.peek(0x032E, 2) != emu.addr("controls_key").to_bytes(2, "little"):
+            res.fail("startup", ["interactive keyboard hook was not installed"])
+        emu.call("send_key", key="Space")
+        for key in ("W", "E", "D"):
+            emu.call("send_key", key=key, action="down")
+        emu.call("run_frames", frames=90)
+        if emu.peek("control_held") != bytes((41,)) or emu.peek("control_quat", 8) == initial:
+            res.fail("held keys", ["real W/E/D events did not rotate simultaneously"])
+        for key in ("W", "E", "D"):
+            emu.call("send_key", key=key, action="up")
+        emu.call("run_frames", frames=24)
+        stopped = emu.peek("control_quat", 8)
+        emu.call("run_frames", frames=24)
+        if emu.peek("control_held") != b"\0" or emu.peek("control_quat", 8) != stopped:
+            res.fail("release", ["rotation continued after releasing all keys"])
+        emu.call("send_key", key="Escape")
+        emu.call("run_frames", frames=30)
+        palette = bytes.fromhex(emu.call("read_memory", space="vram",
+                                        address=0x1FA00, count=512)["hex"])
+        if (emu.peek(0x032E, 2), emu.peek(0x0314, 2), palette) != (old_key, old_irq, old_palette):
+            res.fail("Escape cleanup", ["keyboard/IRQ hooks or palette were not restored"])
+    return res.report("real PS/2 down/up, simultaneous keys, idle stop, Escape restoration")
 
 
 def run_wire_lighting(mc, mesh, indexed):

@@ -14,7 +14,11 @@ WIRE_SHADED = 1
 
 .segment "CODE"
         jmp start
+.ifdef INTERACTIVE
+.include "spaceship_controls.inc"
+.else
 .include "system.inc"
+.endif
 
 .segment "RODATA"
 .ifdef SPUTNIK
@@ -105,6 +109,7 @@ clip_dy: .byte 0, 0, 0, 0, <-4, 4, 4, <-4
 .endif
 
 .segment "CODE"
+.ifndef INTERACTIVE
 .proc animate
         ldx elapsed
 step:   clc
@@ -121,6 +126,7 @@ step:   clc
         bne step
         rts
 .endproc
+.endif
 
 .ifdef TARGET_CLIP
 ; Translate the model, not the target or the already projected screen slots.
@@ -172,11 +178,15 @@ done:   rts
 .ifdef FILLED
         jsr set_shades
 .endif
+.ifdef INTERACTIVE
+        jsr controls_matrix
+.else
         lda phase_hi
         sta vex_xf_yaw
         lda #PITCH
         sta vex_xf_pitch
         jsr vex_xf_rotate
+.endif
         stz vex_xf_t
         stz vex_xf_t+1
         stz vex_xf_t+2

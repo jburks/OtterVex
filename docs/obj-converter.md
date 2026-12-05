@@ -319,6 +319,45 @@ changing the source model or converter settings. Copy `build/SPACESHIP.PRG` to
 hardware to run the six-second wireframe demo there; use
 `build/SPACESHIPFILLED.PRG` for the filled version.
 
+### Interactive filled spaceship
+
+The separate [interactive demo](../demos/asm/spaceship-interactive.s) uses the
+same imported indexed model and brighter filled renderer. Existing rotating
+demos, benchmarks and GIF targets remain unchanged:
+
+```sh
+make build-spaceship-interactive SPACESHIP_OBJ=path/to/Lo_poly_Spaceship.obj
+make run-spaceship-interactive
+```
+
+The program is `build/indexed/SPACESHIPINTERACTIVE.PRG`. It starts at the
+rotating demo's initial pose (yaw 0, pitch 14/256 turns, roll 0), with the same
+camera and target, and does not rotate until a control key is held.
+
+| Key | Action |
+|---|---|
+| W / S | Pitch down / up |
+| A / D | Roll left (counter-clockwise) / right (clockwise) |
+| Q / E | Yaw left / right |
+| Escape | Exit and restore keyboard, IRQ and video/palette state |
+
+Pitch and yaw directions are inverted from the initial interactive implementation;
+roll directions are unchanged.
+
+Controls use the physical US-layout key positions and support simultaneous
+keys; opposite directions on one axis cancel. Each active axis rotates at
+approximately 60 degrees/second (60.16 at the VGA VSYNC rate), independent of
+the rendering frame rate. Key-down/up events are captured through the KERNAL
+keyboard hook rather than keyboard repeat. The VSYNC IRQ accumulates rotation
+steps, including short holds that end before the next rendered frame.
+
+Rotations are about the ship's current **local axes**, not fixed camera axes.
+Pending pitch, yaw and roll steps are applied in that order each frame.
+A normalized Q14 quaternion prevents accumulated scale drift and Euler-angle
+gimbal lock; the existing renderer consumes its 8.8 rotation matrix. Rendering
+still uses the 180x120 target and its usual triangle clipping at extreme poses.
+Validated in the stable R49 emulator; hardware validation remains outstanding.
+
 ## Testing the tool
 
 ```sh
