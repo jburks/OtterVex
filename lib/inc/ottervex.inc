@@ -30,8 +30,15 @@ OTTERVEX_INC = 1
 .ifndef VEX_SCREEN_W
 VEX_SCREEN_W        = 180       ; screen window width, at most 256
 .endif
+.ifndef VEX_BPP
+VEX_BPP = 4
+.endif
 .ifndef VEX_SCREEN_H
-VEX_SCREEN_H        = 240       ; screen window height, at most 240
+.if VEX_BPP = 8
+VEX_SCREEN_H = 120
+.else
+VEX_SCREEN_H = 240
+.endif
 .endif
 VEX_ERASE_REDRAW    = 0         ; vex_erase_mode: erase a frame by redrawing it in color 0
 VEX_ERASE_FILL      = 1         ;   ... or by clearing the window
@@ -44,7 +51,11 @@ VEX_MAX_FACES       = 254       ; faces in a mesh
 VEX_FOCAL           = 200       ; perspective focal length
 VEX_Z_NEAR          = 32        ; nearest visible z (camera space)
 VEX_PROJ_SIZE       = 1024      ; z must be below this to project
-VEX_BUF_SIZE        = 38400     ; bytes in a screen buffer (VRAM)
+.if VEX_BPP = 8
+VEX_BUF_SIZE = 320 * (VEX_SCREEN_H + 1)
+.else
+VEX_BUF_SIZE = 38400
+.endif
 VEX_VRAM_LIMIT      = $1F9C0    ; VERA's registers in VRAM start here: nothing of the library's may reach past it
 
 ; Errors (carry set, A = the error) from vex_init_video / vex_check_vram (the VRAM layout)
@@ -59,7 +70,8 @@ VEX_ERR_SIZE        = 4         ; a sprite size other than 32 or 64
 .import vex_init_video, vex_save_state, vex_install_irq, vex_restore_state
 ; The VRAM layout, set before vex_init_video (which checks it; vex_check_vram checks it alone):
 ; the two screen buffers (2 KB aligned, VEX_BUF_SIZE bytes each) and the multiplier scratch
-; (256-byte aligned, 4 bytes), 3 bytes each (low, middle, bit 16). Defaults $00000, $0A000, $13600.
+; (256-byte aligned, 4 bytes), 3 bytes each (low, middle, bit 16).
+; Defaults $00000, $0A000, $13600 ($13800 scratch in 8bpp).
 .import vex_buf0_addr, vex_buf1_addr, vex_scratch_addr, vex_check_vram
 .import vex_wait_vsync, vex_flip
 
@@ -156,6 +168,7 @@ VEX_ERR_SIZE        = 4         ; a sprite size other than 32 or 64
 ; --- Link-time check of the configuration ----------------------------------------------
 .import vex_cfg_screen_w
 .import vex_cfg_screen_h
+.import vex_cfg_bpp
 .import vex_cfg_max_shape_verts
 .import vex_cfg_max_strip
 .import vex_cfg_max_verts
@@ -165,6 +178,7 @@ VEX_ERR_SIZE        = 4         ; a sprite size other than 32 or 64
 
 .assert VEX_SCREEN_W = vex_cfg_screen_w, lderror, "ottervex.lib was built with a different SCREEN_W"
 .assert VEX_SCREEN_H = vex_cfg_screen_h, lderror, "ottervex.lib was built with a different SCREEN_H"
+.assert VEX_BPP = vex_cfg_bpp, lderror, "ottervex.lib was built with a different BPP"
 .assert VEX_MAX_SHAPE_VERTS = vex_cfg_max_shape_verts, lderror, "ottervex.lib was built with a different MAX_SHAPE_VERTS"
 .assert VEX_MAX_STRIP = vex_cfg_max_strip, lderror, "ottervex.lib was built with a different MAX_STRIP"
 .assert VEX_MAX_VERTS = vex_cfg_max_verts, lderror, "ottervex.lib was built with a different MAX_VERTS"

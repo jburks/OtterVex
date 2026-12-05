@@ -35,6 +35,11 @@
 ; the scratch: otherwise carry set, A = VEX_ERR_ALIGN, VEX_ERR_SIZE, VEX_ERR_RANGE or
 ; VEX_ERR_OVERLAP, and nothing changes. Carry clear when done.
 .proc vex_target_sprite
+.if ::BPP = 8
+        lda #VEX_ERR_SIZE
+        sec
+        rts
+.endif
         ldx #3                  ; the image the row tables were built for was checked already
 :       lda vex_spr_addr,x      ; (vex_check_vram forgets it)
         cmp vex_tgt_spr_last,x
@@ -204,7 +209,7 @@ set:    ldx #0                  ; curbuf: 1 if drawing into buffer 1, else 0
         sta vex_tgt_cx
         lda #SCREEN_H / 2
         sta vex_tgt_cy
-        lda #INC_PLUS160
+        lda #ROW_INCP
         sta vex_tgt_incp
         rts
 .endproc

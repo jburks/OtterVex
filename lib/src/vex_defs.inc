@@ -65,4 +65,15 @@ VEX_ERR_RANGE   = 2             ; a region runs past VRAM_LIMIT (or starts beyon
 VEX_ERR_OVERLAP = 3             ; two regions overlap
 VEX_ERR_SIZE    = 4             ; a sprite size other than 32 or 64
 
-VIS_WRITES = (SCREEN_W / 2 + 3) / 4     ; FX cache writes per row of the window (clear.inc, buffer.inc)
+VIS_WRITES = (SCREEN_W * BPP / 8 + 3) / 4
+.if BPP = 8
+PIXEL_FX = 0
+PIXEL_INC = $10
+ROW_INCP = $E0
+ROW_INCM = $E8
+.else
+PIXEL_FX = FX_4BIT
+PIXEL_INC = INC_PLUS_HALF
+ROW_INCP = INC_PLUS160
+ROW_INCM = INC_MINUS160
+.endif

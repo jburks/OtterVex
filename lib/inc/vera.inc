@@ -16,6 +16,8 @@ VERA_DC_HSCALE  = $9F2A
 VERA_DC_VSCALE  = $9F2B
 
 ; DCSEL = 1
+VERA_DC_VSTART  = $9F2B
+VERA_DC_VSTOP   = $9F2C
 VERA_DC_HSTART  = $9F29         ; active area, in 4-pixel units of the 640-pixel line
 VERA_DC_HSTOP   = $9F2A
 

@@ -1,6 +1,7 @@
-; Rotating OBJ spaceship: monochrome wireframe, or FILLED with neutral flat shading.
+; Rotating OBJ spaceship: wireframe, or FILLED with material-colored 8bpp shading
+; (the default 4bpp build retains neutral gray).
 ; Import the model with tools/obj_to_asm.py --prefix ship into build/spaceship.inc.
-; The filled build also needs --normals. Depth sorting and lighting are demo code,
+; The indexed filled build needs --normals --materials. Depth sorting and lighting are demo code,
 ; not a general filled-mesh API; the radius-100 model stays ahead of the near plane.
 ; The normal and GIF builds report their frame rate counters after 360 VSYNCs.
 
@@ -12,8 +13,18 @@
 .include "system.inc"
 
 .segment "RODATA"
+.ifdef SPUTNIK
+.include "sputnik.inc"
+.assert ::VEX_BPP = 8, error, "Sputnik requires the 8bpp bitmap library"
+.else
 .include "spaceship.inc"
+.endif
 .ifdef FILLED
+.if ::VEX_BPP = 8
+.ifndef ship_material_palette
+        .error "Reimport with --prefix ship --normals --materials for 8bpp"
+.endif
+.endif
 .ifndef ship_normals
         .error "Reimport build/spaceship.inc with --prefix ship --normals for the filled demo"
 .endif
@@ -152,12 +163,31 @@ step:   clc
         sta VERA_ADDR_M
         lda #$11               ; Palette $1FA00, increment 1.
         sta VERA_ADDR_H
+.if ::VEX_BPP = 8
+        lda #<ship_material_palette
+        sta face_ptr
+        lda #>ship_material_palette
+        sta face_ptr+1
+        ldy #0
+copy:   lda (face_ptr),y
+        sta VERA_DATA0
+        inc face_ptr
+        bne :+
+        inc face_ptr+1
+:       lda face_ptr
+        cmp #<ship_material_palette_end
+        bne copy
+        lda face_ptr+1
+        cmp #>ship_material_palette_end
+        bne copy
+.else
         ldx #0
 :       lda gray_palette,x
         sta VERA_DATA0
         inx
         cpx #32
         bne :-
+.endif
         rts
 .endproc
 
@@ -289,6 +319,9 @@ intensity:
         lsr a
         lsr a
         clc
+.if ::VEX_BPP = 8
+        adc ship_face_material,x
+.else
         adc #8                 ; Ambient gray plus a camera-facing directional light.
         sta shade_tmp
         asl a
@@ -296,6 +329,7 @@ intensity:
         asl a
         asl a
         ora shade_tmp
+.endif
         sta face_colors,x
         inx
         cpx #SHIP_NFACE

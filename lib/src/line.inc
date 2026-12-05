@@ -87,12 +87,17 @@ ordered:
         sta vex_trk_x0
 :
 .endif
+.if ::BPP = 4
         lsr a
         sta vex_xhalf
         lda #0
         rol a
         asl a
         sta vex_nib
+.else
+        sta vex_xhalf
+        stz vex_nib
+.endif
         lda vex_vsy,x               ; |dy| and the row step
 .if trk
         cmp vex_trk_y0
@@ -112,14 +117,14 @@ ordered:
 .if spr
         lda vex_tgt_incm
 .else
-        lda #INC_MINUS160
+        lda #ROW_INCM
 .endif
         bra :+
 down:   sta vex_ady
 .if spr
         lda vex_tgt_incp
 .else
-        lda #INC_PLUS160
+        lda #ROW_INCP
 .endif
 :       sta vex_ystep
         ldx vex_vsy,y               ; X = y0; Y = record index from here on
@@ -166,12 +171,12 @@ down:   sta vex_ady
         lda vex_ystep               ; y-major: always step a row, sometimes half a byte
         ora vex_nib
         sta .ident(.sprintf("vex_line_lr%d_ah", o)),y
-        lda #INC_PLUS_HALF
+        lda #PIXEL_INC
         sta .ident(.sprintf("vex_line_lr%d_inc0", o)),y
         ldx vex_ady
         lda vex_dxl
         bra slope
-xmajor: lda #INC_PLUS_HALF      ; x-major: always step half a byte, sometimes a row
+xmajor: lda #PIXEL_INC
         ora vex_nib
         sta .ident(.sprintf("vex_line_lr%d_ah", o)),y
         lda vex_ystep
@@ -254,7 +259,7 @@ entry:  lda vex_plot_entry_lo,x      ; enter vex_plot_run for major+1 pixels
         lda #DCSEL2
         sta VERA_CTRL
         stz FX_MULT
-        lda #FX_4BIT | FX_LINE
+        lda #PIXEL_FX | FX_LINE
         sta FX_CTRL
         lda #DCSEL4             ; clear the position: the line helper counts a
         sta VERA_CTRL           ; "sometimes" step when bit 16 carries, and the

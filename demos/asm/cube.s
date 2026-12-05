@@ -6,8 +6,6 @@ VEX_SCREEN_H = 200
 .include "ottervex.inc"
 
 GETIN = $FFE4
-VERA_DC_VSTART = $9F2B         ; DCSEL = 1; not defined by OtterVeX's vera.inc.
-VERA_DC_VSTOP = $9F2C
 SPRITE_IMAGE0 = $14000
 SPRITE_IMAGE1 = $14800
 SPRITE_ATTR = $1FC08            ; Sprite 1; sprite 0 belongs to the mouse.

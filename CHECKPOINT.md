@@ -9,6 +9,25 @@ several demos.
 
 ### Latest update (2026-12-04)
 
+- Sputnik rebuilt with the supplied `PUSHILIN_satellite.png` using
+  `--materials --texture-colors`: UV-centroid samples produce flat per-face
+  colors, not full texture mapping. The updated `build/sputnik.gif` lasts
+  5.95 s; 120 presented frames / 360 VSYNCs remain **19.84 fps**.
+  Four animation phases were visually inspected; the hardware PRG was rebuilt.
+
+- Optional Sputnik demo: `demos/asm/sputnik.s` reuses the filled spaceship
+  renderer with `build/sputnik/sputnik.inc` (shared `ship` labels).
+  `make build-sputnik`, `run-sputnik`, `bench-sputnik`, `gif-sputnik` accept
+  `SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj`; the external OBJ/MTL remain
+  outside the repository. Default radius 100: 60 vertices, 92 triangles,
+  138 edges, one MTL material. Independent `build/sputnik` 8bpp library:
+  180x120 centered, double-buffered bitmap, no sprites.
+  Stable-emulator GIF verified visually at four rotation phases:
+  `build/sputnik.gif`, 5.95 s; 120 presented frames / 360 VSYNCs = **19.84 fps**.
+  All three Sputnik programs build; `TMPDIR=$PWD/build make test
+  TESTS='obj indexed spaceship'` passes three suites (37 s), including both
+  shared-renderer variants pixel-exactly. `git diff --check` passes.
+  No hardware validation of Sputnik yet.
 - All demos have been run on real hardware and closely match the emulator by
   subjective visual inspection (user report). Pixel-exact agreement and hardware
   cycle timings have not been measured. The new clipping implementation below
@@ -62,9 +81,9 @@ several demos.
 - The supplied `Lo_poly_Spaceship.obj` fits: 162 vertices, 125 source faces
   (117 quads, 8 triangles), 242 output triangles, 389 edges (52 boundary edges),
   three materials. Converted as `build/spaceship.inc` with `--prefix ship`.
-  Colors, textures and per-face material assignments are deferred (on the
-  backlog, §9); the output is usable now with the wireframe and flat-shaded
-  mesh demos.
+  Diffuse colors and per-face assignments are now available with `--materials`
+  for the indexed filled demo; textures remain unsupported. Geometry-only
+  output is still usable with the wireframe and neutral 4bpp mesh demos.
 - Validated the actual generated include by assembling it and rendering through
   the library: all 162 vertices / 242 faces passed to the renderer, 1,047 nonzero
   bitmap bytes at yaw 37 / pitch 14 / depth 330. A new host-side `test_obj`
@@ -76,6 +95,46 @@ several demos.
   are not copied into the repository.
 
 ### Spaceship demos
+
+#### Indexed material extension (2026-12-04)
+
+- `BPP=8` is an opt-in library configuration; ordinary builds remain 4bpp.
+  `VEX_BPP` is link-checked, and the generated C configuration matches it.
+  The indexed window defaults to 180x120, with 320-byte bitmap rows and
+  two 38,720-byte buffers at the existing VRAM addresses. Each buffer includes
+  one blank trailing guard row for the composer's phase at nonzero `VSTART`.
+  The default multiplier scratch moves to `$13800` in 8bpp to avoid this row.
+  `VSTART`/`VSTOP` center the window; shutdown restores them and all 256 colors.
+  4bpp sprite targets remain available in 4bpp; 8bpp rejects them with `VEX_ERR_SIZE`.
+- `obj_to_asm.py --materials` loads OBJ-relative MTL `newmtl`/`Kd` values,
+  preserves per-face assignments through triangulation, and emits eight
+  RGB444 light levels per used material (31 materials maximum). Textures,
+  transparency and specular lighting remain unsupported.
+- Filled run/bench/GIF targets build under `build/indexed`, using material
+  ramps instead of neutral gray. Pass `SPACESHIP_OBJ=path/to/model.obj` for
+  automatic `--normals --materials` import. Default wireframe/4bpp builds
+  and the original geometry-only converter output remain supported.
+- The matching 162-vertex/242-triangle model was recovered from the supplied
+  Windows Downloads archive (`Spaceship by Liz Reddington - 6eRDOiTxvOo.zip`),
+  with OBJ/MTL copied only into ignored `build/assets` for this verification.
+  No emulator source was changed; all emulator runs use `../x16-emu-stable`.
+- Final validation: `TMPDIR=$PWD/build make test TESTS='obj indexed spaceship
+  init line_records triangles rect_erase sprites vram'` passed all 10 selected
+  suites in 310 s (including 11 importer tests, 8bpp span/line/rectangle pixels,
+  full palette/vertical-limit restoration, and two material-colored frames
+  pixel-exactly). `make all`, default wireframe/filled spaceship builds, all
+  three indexed filled builds, indexed C minimal and an explicit 100-row
+  indexed library build passed. Invalid BPP/oversized heights and mismatched
+  BPP links were rejected; Python syntax/signature and whitespace checks passed.
+- `build/spaceship-filled.gif` was recorded without warp and retimed by the
+  existing workflow: **640x480, 107 pictures, 5.93 s**, from **62 presented
+  frames / 365 VSYNCs (10.11 fps)**. Six inspected orientations show filled
+  gray/red/dark material colors and a clean black bottom boundary.
+  `build/indexed/SPACESHIPFILLED.PRG` is the new hardware program. Hardware
+  validation remains outstanding; there are no implementation blockers.
+
+The older measurements below describe the previous neutral-gray 4bpp filled
+build, not the new default filled-demo targets.
 
 - `demos/asm/spaceship.s` has wireframe and `FILLED` builds for the imported
   162-vertex, 242-triangle spaceship. Both rotate once in approximately six
@@ -93,7 +152,8 @@ several demos.
 - Reimport with `--prefix ship --normals` for the filled variant. The converter's
   optional normals are generated from final quantized geometry, scaled to 127,
   in the same six-array transform layout; default geometry output is unchanged.
-  Material colors/textures are still ignored (deferred: see the backlog, §9).
+  The legacy 4bpp filled build ignores material colors; the indexed extension
+  above uses diffuse colors. Textures remain unsupported.
 - Depth sorting and lighting belong to the demo, not a new library mesh API.
   Radius 100 / camera depth 330 keep the mesh ahead of the near plane. There
   is no filled near-plane clipping or Z-buffer; centroid painter ordering is
@@ -669,8 +729,8 @@ measured at 0.6k, and reverted. Teapot ~260k, ~29 fps.
 scheduled. Everything marked deferred anywhere above is listed here, along with the older open items below
 ("Requested by the user", "Engineering proposals", "Small tidy-ups", "Other"), which are part of the same backlog.
 Deferred from the OBJ/spaceship work:
-- **Material colors:** read the MTL file and assign per-face colors, within the 16-color palette limit
-  (the supplied spaceship uses three materials; the demos are monochrome or neutral gray).
+- **Material textures/transparency:** diffuse MTL colors are now supported in 8bpp;
+  texture sampling and transparent-face rendering remain unsupported.
 - **Textures and UVs:** the converter parses texture coordinates but does not emit them.
 - **Library filled-mesh API:** the filled spaceship's projection, depth sorting and lighting are demo code in
   `demos/asm/spaceship.s`; a reusable `vex_` routine does not exist.

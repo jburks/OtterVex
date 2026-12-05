@@ -102,6 +102,10 @@ yourself is not erased by `ERASE_REDRAW` (it is by `ERASE_FILL`).
 
 ## Colors
 
+The default is 4bpp. With the opt-in `BPP=8` build, colors are plain 0..255
+palette indices and each bitmap pixel is one byte; do not duplicate the nibbles.
+See [configuration](reference.md#configuration) for the reduced-height layout.
+
 A color is one byte holding the **palette index in both nibbles**: color 7 is
 `$77`, color 13 is `$DD`. Every routine takes colors this way (`vex_lcolor`,
 `vex_tcolor`, `vex_scolor`, `vex_strip_color`, `vex_mesh_color`). Color 0 is the background;

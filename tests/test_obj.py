@@ -10,12 +10,89 @@ import unittest
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
-from tools.obj_to_asm import ObjError, assembly, convert, face_normals, parse_axes, parse_obj, triangulate
+from tools.obj_to_asm import ObjError, assembly, bake_texture_colors, convert, face_normals, parse_axes, parse_mtl, parse_obj, triangulate
 
 SQUARE = "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nf 1 2 3 4\n"
 
 
 class ObjTests(unittest.TestCase):
+    def test_texture_colors_uv_triangulation_and_budget(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory(dir=PROJECT / "build") as directory:
+            path = Path(directory)
+            image = Image.new("RGB", (2, 2))
+            image.putdata([(255, 0, 0), (255, 0, 0), (0, 0, 255), (0, 0, 255)])
+            image.save(path / "atlas.png")
+            textures = {}
+            colors = parse_mtl("newmtl red\nKd .8 .8 .8\nmap_Kd atlas.png",
+                               str(path / "colors.mtl"), textures=textures)
+            obj = parse_obj(SQUARE.replace("f 1 2 3 4", (
+                "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+                "usemtl red\nf 1/-4 2/-3 3/-2 4/-1")))
+            mesh = convert(obj)
+            palette = bake_texture_colors(obj, mesh, colors, textures)
+            self.assertEqual([palette[name] for name in mesh.face_materials],
+                             [(0., 0., 1.), (1., 0., 0.)])
+            output = assembly(mesh, colors=palette)
+            self.assertIn("obj_face_material:\n        .byte 8,16", output)
+            mesh = convert(obj)
+            self.assertEqual(len(bake_texture_colors(obj, mesh, colors, textures, 1)), 1)
+            for budget in (0, 32):
+                with self.assertRaisesRegex(ObjError, "budget"):
+                    bake_texture_colors(obj, mesh, colors, textures, budget)
+            for refs in ("1 2 3 4", "1/9 2/2 3/3 4/4"):
+                bad = parse_obj(SQUARE.replace("f 1 2 3 4", (
+                    "vt 0 0\nusemtl red\nf " + refs)))
+                with self.assertRaisesRegex(ObjError, "valid UV"):
+                    bake_texture_colors(bad, convert(bad), colors, textures)
+            with self.assertRaisesRegex(ObjError, "map_Kd"):
+                bake_texture_colors(obj, mesh, colors, {})
+            (path / "atlas.png").unlink()
+            with self.assertRaises(OSError):
+                bake_texture_colors(obj, convert(obj), colors, textures)
+
+    def test_material_palette_and_triangulation(self):
+        obj = parse_obj("mtllib colors.mtl\n" + SQUARE.replace("f ", "usemtl red\nf "))
+        mesh = convert(obj)
+        colors = parse_mtl("newmtl red\nKd 1 0.2 0\nmap_Kd ignored.png\n")
+        self.assertEqual(obj.libraries, ["colors.mtl"])
+        self.assertEqual(mesh.face_materials, ["red", "red"])
+        output = assembly(mesh, "ship", colors=colors)
+        self.assertIn("ship_face_material:\n        .byte 8,8", output)
+        self.assertIn(".byte $30,$0F", output)
+        with self.assertRaisesRegex(ObjError, "undefined material"):
+            assembly(mesh, colors={})
+        for kd in ("nan 0 0", "-1 0 0", "0 2 0", "0 0", "bad 0 0"):
+            with self.subTest(kd=kd), self.assertRaises(ObjError):
+                parse_mtl("newmtl red\nKd " + kd)
+        with self.assertRaises(ObjError):
+            parse_mtl("Kd 1 0 0")
+
+    def test_material_cli_relative_library(self):
+        with tempfile.TemporaryDirectory(dir=PROJECT / "build") as directory:
+            path = Path(directory)
+            (path / "model.obj").write_text(
+                "mtllib colors.mtl\n" + SQUARE.replace("f ", "usemtl red\nf "))
+            (path / "colors.mtl").write_text("newmtl red\nKd 1 0 0\n")
+            command = [sys.executable, str(PROJECT / "tools/obj_to_asm.py"),
+                       str(path / "model.obj"), str(path / "mesh.inc"), "--materials"]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("obj_material_palette:", (path / "mesh.inc").read_text())
+            (path / "colors.mtl").write_text("newmtl red\nKd 1 0 0\nmap_Kd missing.png\n")
+            original = (path / "mesh.inc").read_text()
+            result = subprocess.run(command + ["--texture-colors"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("missing.png", result.stderr)
+            self.assertEqual((path / "mesh.inc").read_text(), original)
+            # Diffuse-only import must still ignore a missing texture.
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (path / "colors.mtl").unlink()
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("colors.mtl", result.stderr)
+
     def test_face_references_and_unused_vertices(self):
         text = SQUARE[:SQUARE.index("f ")] + (
             "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n"
@@ -118,7 +195,7 @@ class ObjTests(unittest.TestCase):
             convert(parse_obj(text + "f 135 136 153\n"))
 
     def test_cli_failure_preserves_output(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(dir=PROJECT / "build") as d:
             source, output = Path(d) / "bad.obj", Path(d) / "mesh.inc"
             source.write_text(SQUARE.replace("f 1", "f 0"))
             output.write_text("keep me")
@@ -134,7 +211,7 @@ class ObjTests(unittest.TestCase):
         if not Path(ca65).is_file() or not Path(ld65).is_file():
             self.skipTest("ca65 and ld65 are needed for binary-layout validation")
         mesh = convert(parse_obj(SQUARE), radius=14)
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(dir=PROJECT / "build") as d:
             source, obj, binary = (Path(d) / name for name in ("mesh.s", "mesh.o", "mesh.bin"))
             expected = bytearray()
             for axis in range(3):

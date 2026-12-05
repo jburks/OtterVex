@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from pathlib import Path
 import re
@@ -27,6 +27,7 @@ class Face:
     indices: List[int]
     line: int
     material: Optional[str]
+    uv_indices: List[Optional[int]] = field(default_factory=list)
 
 
 @dataclass
@@ -34,6 +35,8 @@ class Obj:
     vertices: List[Vertex]
     faces: List[Face]
     source: str
+    libraries: List[str] = field(default_factory=list)
+    uvs: List[Tuple[float, float]] = field(default_factory=list)
 
 
 @dataclass
@@ -43,12 +46,44 @@ class Mesh:
     edges: List[Edge]
     materials: List[str]
     polygons: int
+    face_materials: List[Optional[str]] = field(default_factory=list)
+
+
+def parse_mtl(text: str, source: str = "<MTL>", *, textures: Optional[dict] = None) -> dict:
+    """Read diffuse RGB colors; other lighting and texture records are ignored."""
+    colors = {}
+    material = None
+    for number, raw in enumerate(text.splitlines(), 1):
+        fields = raw.partition("#")[0].split()
+        if not fields:
+            continue
+        if fields[0] == "newmtl":
+            if len(fields) < 2:
+                raise ObjError(f"{source}:{number}: newmtl needs a name")
+            material = " ".join(fields[1:])
+            colors[material] = (0.8, 0.8, 0.8)
+        elif fields[0] == "Kd":
+            try:
+                color = tuple(float(v) for v in fields[1:])
+            except ValueError as exc:
+                raise ObjError(f"{source}:{number}: invalid Kd") from exc
+            if material is None or len(color) != 3 or any(
+                    not math.isfinite(v) or not 0 <= v <= 1 for v in color):
+                raise ObjError(f"{source}:{number}: Kd requires a material and three RGB values in 0..1")
+            colors[material] = color
+        elif fields[0] == "map_Kd" and textures is not None:
+            if material is None or len(fields) < 2 or fields[1].startswith("-"):
+                raise ObjError(f"{source}:{number}: map_Kd needs a material and a plain filename (no options)")
+            textures[material] = Path(source).parent / " ".join(fields[1:])
+    return colors
 
 
 def parse_obj(text: str, source: str = "<OBJ>") -> Obj:
     vertices: List[Vertex] = []
     faces: List[Face] = []
     material = None
+    libraries = []
+    uvs = []
     pending = ""
     first_line = 0
 
@@ -81,8 +116,11 @@ def parse_obj(text: str, source: str = "<OBJ>") -> Obj:
                 if len(coords) == 4 and coords[3] != 1:
                     raise fail(first_line, "weighted vertices (w != 1) are not supported")
                 vertices.append((coords[0], coords[1], coords[2]))
+            elif kind == "vt":
+                uvs.append((coords[0], coords[1] if len(coords) > 1 else 0.0))
         elif kind == "f":
             indices = []
+            uv_indices = []
             for value in values:
                 parts = value.split("/")
                 if not 1 <= len(parts) <= 3 or not parts[0]:
@@ -98,16 +136,24 @@ def parse_obj(text: str, source: str = "<OBJ>") -> Obj:
                 if resolved < 0:
                     raise fail(first_line, f"vertex index {index} is out of range")
                 indices.append(resolved)
+                uv = int(parts[1]) if len(parts) > 1 and parts[1] else None
+                uv_indices.append(uv - 1 if uv is not None and uv > 0 else
+                                  len(uvs) + uv if uv is not None else None)
             if len(indices) > 3 and indices[-1] == indices[0]:
                 indices.pop()
+                uv_indices.pop()
             if len(indices) < 3 or len(set(indices)) != len(indices):
                 raise fail(first_line, "a face needs at least three distinct vertices")
-            faces.append(Face(indices, first_line, material))
+            faces.append(Face(indices, first_line, material, uv_indices))
         elif kind == "usemtl":
             if not values:
                 raise fail(first_line, "usemtl needs a material name")
             material = " ".join(values)
-        elif kind not in ("mtllib", "o", "g", "s"):
+        elif kind == "mtllib":
+            if not values:
+                raise fail(first_line, "mtllib needs a filename")
+            libraries.extend(values)
+        elif kind not in ("o", "g", "s"):
             raise fail(first_line, f"unsupported OBJ record {kind!r}; polygon geometry only")
     if pending:
         raise fail(first_line, "unterminated line continuation")
@@ -116,7 +162,59 @@ def parse_obj(text: str, source: str = "<OBJ>") -> Obj:
     for face in faces:
         if any(i >= len(vertices) for i in face.indices):
             raise fail(face.line, "vertex index is out of range")
-    return Obj(vertices, faces, source)
+    return Obj(vertices, faces, source, libraries, uvs)
+
+
+def bake_texture_colors(obj: Obj, mesh: Mesh, colors: dict, textures: dict,
+                        budget: int = 31) -> dict:
+    """Sample triangle UV centroids, then share at most budget flat shade ramps."""
+    if not 1 <= budget <= 31:
+        raise ObjError("texture color budget must be in 1..31")
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise ObjError("--texture-colors requires a working Pillow installation") from exc
+    if not textures:
+        raise ObjError("--texture-colors requires at least one map_Kd texture")
+    missing = [name for name in mesh.materials if name not in colors]
+    if missing:
+        raise ObjError(f"undefined material(s): {', '.join(missing)}")
+    images = {}
+    samples = []
+    for face in obj.faces:
+        image = None
+        if face.material in textures:
+            path = textures[face.material]
+            if path not in images:
+                with Image.open(path) as source:
+                    images[path] = source.convert("RGB")
+            image = images[path]
+            if (len(face.uv_indices) != len(face.indices) or
+                    any(i is None or not 0 <= i < len(obj.uvs) for i in face.uv_indices)):
+                raise ObjError(f"{obj.source}:{face.line}: texture colors require valid UV references")
+        for tri in triangulate(obj.vertices, face.indices):
+            if image is None:
+                rgb = tuple(round(v * 255) for v in colors.get(face.material, (0.8, 0.8, 0.8)))
+            else:
+                uv = [obj.uvs[face.uv_indices[face.indices.index(i)]] for i in tri]
+                u, v = (sum(p[k] for p in uv) / 3 for k in range(2))
+                # OBJ's V axis points up; clamp UVs to the texture's border.
+                x = min(image.width - 1, max(0, int(u * image.width)))
+                y = min(image.height - 1, max(0, int((1 - v) * image.height)))
+                rgb = image.getpixel((x, y))
+            samples.append(rgb)
+    strip = Image.new("RGB", (len(samples), 1))
+    strip.putdata(samples)
+    quantized = strip.quantize(colors=budget, method=0, dither=0).convert("RGB")
+    palette = {}
+    assignments = []
+    for rgb in quantized.getdata():
+        name = "texture_" + "_".join(map(str, rgb))
+        palette[name] = tuple(v / 255 for v in rgb)
+        assignments.append(name)
+    mesh.face_materials = assignments
+    mesh.materials = list(palette)
+    return palette
 
 
 def cross2(a: Tuple[float, float], b: Tuple[float, float],
@@ -226,6 +324,7 @@ def convert(obj: Obj, radius: int = 100, axes: Axes = ((0, 1), (1, -1), (2, 1)))
     inversions = sum(axes[i][0] > axes[j][0] for i in range(3) for j in range(i + 1, 3))
     determinant = (-1 if inversions % 2 else 1) * math.prod(sign for _, sign in axes)
     triangles: List[Triangle] = []
+    face_materials = []
     lines = []
     for face in obj.faces:
         try:
@@ -244,6 +343,7 @@ def convert(obj: Obj, radius: int = 100, axes: Axes = ((0, 1), (1, -1), (2, 1)))
                 raise ObjError(f"{obj.source}:{face.line}: triangle collapses after integer rounding; "
                                "use a larger --radius")
             triangles.append((a, b, c))
+            face_materials.append(face.material)
             lines.append(face.line)
     if len(triangles) > 254:
         raise ObjError(f"{obj.source}: {len(triangles)} triangles exceed the 254-face limit")
@@ -264,7 +364,7 @@ def convert(obj: Obj, radius: int = 100, axes: Axes = ((0, 1), (1, -1), (2, 1)))
                     raise ObjError(f"{obj.source}:{lines[f]}: inconsistent winding across edge {key}")
                 edges[i] = (ea, eb, first, f)
     materials = list(dict.fromkeys(face.material for face in obj.faces if face.material is not None))
-    return Mesh(vertices, triangles, edges, materials, len(obj.faces))
+    return Mesh(vertices, triangles, edges, materials, len(obj.faces), face_materials)
 
 
 def face_normals(mesh: Mesh) -> List[IntVertex]:
@@ -282,14 +382,18 @@ def face_normals(mesh: Mesh) -> List[IntVertex]:
     return normals
 
 
-def assembly(mesh: Mesh, prefix: str = "obj", *, normals: bool = False) -> str:
+def assembly(mesh: Mesh, prefix: str = "obj", *, normals: bool = False,
+             colors: Optional[dict] = None) -> str:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", prefix):
         raise ObjError("prefix must be an ASCII assembly identifier")
     const = prefix.upper()
-    out = ["; Generated by tools/obj_to_asm.py; geometry only, no material colors or textures.",
+    out = ["; Generated by tools/obj_to_asm.py; " +
+           ("geometry and flat material colors; no runtime textures." if colors is not None
+            else "geometry only, no material colors or textures."),
            f"; {mesh.polygons} polygons: {len(mesh.vertices)} vertices, "
            f"{len(mesh.triangles)} triangles, {len(mesh.edges)} edges.",
-           f"; Ignored materials: {', '.join(ascii(m) for m in mesh.materials) or '(none)'}.",
+           f"; {'Materials' if colors is not None else 'Ignored materials'}: "
+           f"{', '.join(ascii(m) for m in mesh.materials) or '(none)'}.",
            f"{const}_NVERT = {len(mesh.vertices)}",
            f"{const}_NFACE = {len(mesh.triangles)}",
            f"{const}_NEDGE = {len(mesh.edges)}"]
@@ -312,6 +416,26 @@ def assembly(mesh: Mesh, prefix: str = "obj", *, normals: bool = False) -> str:
                                                for a, b, f0, f1 in mesh.edges[i:i + 6]))
     if normals:
         emit_vectors(f"{prefix}_normals", face_normals(mesh))
+    if colors is not None:
+        missing = [name for name in mesh.materials if name not in colors]
+        if missing:
+            raise ObjError(f"undefined material(s): {', '.join(missing)}")
+        materials = list(dict.fromkeys(mesh.face_materials))
+        if len(materials) > 31:
+            raise ObjError("8bpp lighting palette supports at most 31 materials (8 shades each)")
+        out.append(f"{const}_NMATERIAL = {len(materials)}")
+        out.append(f"{prefix}_face_material:")
+        bases = [(materials.index(name) + 1) * 8 for name in mesh.face_materials]
+        for i in range(0, len(bases), 16):
+            out.append("        .byte " + ",".join(map(str, bases[i:i + 16])))
+        out.append(f"{prefix}_material_palette:")
+        out.append("        .byte " + ",".join("0" for _ in range(16)))
+        for name in materials:
+            rgb = colors[name] if name is not None else (0.8, 0.8, 0.8)
+            for shade in range(8):
+                r, g, b = (round(v * 15 * (0.5 + shade / 14)) for v in rgb)
+                out.append(f"        .byte ${g * 16 + b:02X},${r:02X}")
+        out.append(f"{prefix}_material_palette_end:")
     return "\n".join(out) + "\n"
 
 
@@ -323,21 +447,36 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--radius", type=int, default=100, help="bounding radius in engine units (default 100)")
     parser.add_argument("--axes", default="x,-y,z", help="output axes (default x,-y,z, matching gen_teapot.py)")
     parser.add_argument("--normals", action="store_true", help="emit per-triangle unit normals for flat lighting")
+    parser.add_argument("--materials", action="store_true", help="load mtllib diffuse colors and emit 8bpp shaded palette")
+    parser.add_argument("--texture-colors", action="store_true",
+                        help="sample map_Kd UV centroids into flat material colors (implies --materials)")
+    parser.add_argument("--texture-color-budget", type=int, default=31,
+                        help="maximum flat texture colors, 1..31 (default 31)")
     args = parser.parse_args(argv)
     try:
         if args.input.resolve() == args.output.resolve():
             raise ObjError("input and output must be different files")
         obj = parse_obj(args.input.read_text(encoding="utf-8-sig"), str(args.input))
         mesh = convert(obj, args.radius, parse_axes(args.axes))
+        colors = None
+        if args.materials or args.texture_colors:
+            colors = {}
+            textures = {}
+            for library in obj.libraries:
+                path = args.input.parent / library
+                colors.update(parse_mtl(path.read_text(encoding="utf-8-sig"), str(path),
+                                        textures=textures if args.texture_colors else None))
+            if args.texture_colors:
+                colors = bake_texture_colors(obj, mesh, colors, textures, args.texture_color_budget)
         text = (f"; Input: {ascii(args.input.name)}; radius={args.radius}; axes={args.axes}; "
-                f"normals={args.normals}\n" + assembly(mesh, args.prefix, normals=args.normals))
+                f"normals={args.normals}\n" + assembly(mesh, args.prefix, normals=args.normals, colors=colors))
         args.output.write_text(text, encoding="ascii")
     except (ObjError, OSError, UnicodeError) as exc:
         print(f"obj_to_asm: {exc}", file=sys.stderr)
         return 1
     print(f"{args.output}: {len(mesh.vertices)} vertices, {len(mesh.triangles)} triangles, "
           f"{len(mesh.edges)} edges ({sum(e[3] == 0xFF for e in mesh.edges)} boundary edges)")
-    if mesh.materials:
+    if mesh.materials and not (args.materials or args.texture_colors):
         print(f"obj_to_asm: geometry only; {len(mesh.materials)} materials ignored", file=sys.stderr)
     return 0
 

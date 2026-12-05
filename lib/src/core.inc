@@ -11,7 +11,11 @@
 ; VRAM_LIMIT and not overlap. (Kept together, in this order: vex_check_vram.)
 vex_buf0_addr:      .faraddr $00000
 vex_buf1_addr:      .faraddr $0A000
+.if BPP = 8
+vex_scratch_addr:   .faraddr $13800
+.else
 vex_scratch_addr:   .faraddr $13600
+.endif
 vex_draw_base:  .byte $A0           ; the buffer being drawn: its address bits 15:8,
 vex_draw_bank:  .byte 0             ;   and bit 16
 vex_buf_trk_on:     .byte 0             ; $80 while the frame being drawn tracks its rectangle (ERASE_AUTO)

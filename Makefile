@@ -12,7 +12,7 @@ X16EMU   ?= $(X16EMU_DIR)/build/x16emu
 EMUFLAGS ?= -rom $(X16EMU_DIR)/build/rom.bin -scale 2
 
 # Everything generated (programs, listings, symbols, tables, GIFs) goes here.
-BUILD    := build
+BUILD    ?= build
 
 LIB      := lib
 DEMOS    := demos
@@ -35,11 +35,12 @@ MINIMAL_SRC = $(DEMOS)/asm/minimal.s $(DEMO_DEPS)
 SPRITES_SRC = $(DEMOS)/asm/sprites.s $(DEMO_DEPS)
 TEAPOT_SRC = $(DEMOS)/asm/teapot.s $(BUILD)/teapot.inc $(DEMO_DEPS)
 SPACESHIP_SRC = $(DEMOS)/asm/spaceship.s $(BUILD)/spaceship.inc $(DEMO_DEPS)
+SPUTNIK_SRC = $(DEMOS)/asm/sputnik.s $(DEMOS)/asm/spaceship.s $(BUILD)/sputnik.inc $(DEMO_DEPS)
 
 # Every program also gets a listing (.lst), VICE-format labels (.sym, including
 # local labels), a linker map (.map) and cc65 debug info (.dbg: source lines,
 # symbols and segments, for source-level debuggers), named after it.
-CLFLAGS  = -t cx16 -C $(LIB)/cx16-ottervex-asm.cfg -u __EXEHDR__ -g --asm-include-dir $(LIB)/inc --asm-include-dir $(DEMOS)/asm --asm-include-dir $(BUILD)
+CLFLAGS  = -t cx16 -C $(LIB)/cx16-ottervex-asm.cfg -u __EXEHDR__ -g --asm-include-dir $(LIB)/inc --asm-include-dir $(DEMOS)/asm --asm-include-dir $(BUILD) $(foreach d,$(VEX_DEFINES),--asm-define VEX_$(d))
 OUTFILES = -l $(basename $@).lst -Ln $(basename $@).sym -m $(basename $@).map \
            -Wl --dbgfile,$(basename $@).dbg
 
@@ -237,9 +238,15 @@ $(BUILD)/TEAPOTGIF.PRG: $(TEAPOT_SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/teapot.s $(LIBFILE)
 
 # Optional external OBJ model: import it explicitly so ordinary builds need no local asset.
+SPACESHIP_OBJ ?=
+ifneq ($(SPACESHIP_OBJ),)
+$(BUILD)/spaceship.inc: $(SPACESHIP_OBJ) tools/obj_to_asm.py | $(BUILD)
+	$(PYTHON) tools/obj_to_asm.py "$(SPACESHIP_OBJ)" $@ --prefix ship --normals --materials
+else
 $(BUILD)/spaceship.inc:
-	@echo 'Import the model first: python3 tools/obj_to_asm.py path/to/model.obj $@ --prefix ship' >&2
+	@echo 'Import the model first: python3 tools/obj_to_asm.py path/to/model.obj $@ --prefix ship --normals --materials' >&2
 	@exit 1
+endif
 
 $(BUILD)/SPACESHIP.PRG: $(SPACESHIP_SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=360 -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
@@ -258,6 +265,42 @@ $(BUILD)/SPACESHIPFILLEDBENCH.PRG: $(SPACESHIP_SRC) | $(BUILD)
 
 $(BUILD)/SPACESHIPFILLEDGIF.PRG: $(SPACESHIP_SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define FILLED --asm-define AUTOEXIT=360 --asm-define GIFREC -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
+
+# Like spaceship, Sputnik is an optional external OBJ/MTL, never a bundled asset.
+SPUTNIK_OBJ ?=
+ifneq ($(SPUTNIK_OBJ),)
+$(BUILD)/sputnik.inc: $(SPUTNIK_OBJ) $(wildcard $(dir $(SPUTNIK_OBJ))*.mtl) $(wildcard $(dir $(SPUTNIK_OBJ))*.png) tools/obj_to_asm.py | $(BUILD)
+	$(PYTHON) tools/obj_to_asm.py "$(SPUTNIK_OBJ)" $@ --prefix ship --normals --materials --texture-colors
+else
+$(BUILD)/sputnik.inc:
+	@echo "Set SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj or import $@ with --prefix ship --normals --materials --texture-colors"; exit 1
+endif
+
+$(BUILD)/SPUTNIK.PRG: $(SPUTNIK_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=360 -o $@ $(DEMOS)/asm/sputnik.s $(LIBFILE)
+
+$(BUILD)/SPUTNIKBENCH.PRG: $(SPUTNIK_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/sputnik.s $(LIBFILE)
+
+$(BUILD)/SPUTNIKGIF.PRG: $(SPUTNIK_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=360 --asm-define GIFREC -o $@ $(DEMOS)/asm/sputnik.s $(LIBFILE)
+
+build-sputnik:
+	$(MAKE) BUILD=build/sputnik VEX_DEFINES='BPP=8' build/sputnik/SPUTNIK.PRG
+
+run-sputnik: build-sputnik
+	$(X16EMU) $(EMUFLAGS) -prg build/sputnik/SPUTNIK.PRG -run
+
+bench-sputnik:
+	$(MAKE) BUILD=build/sputnik VEX_DEFINES='BPP=8' build/sputnik/SPUTNIKBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg build/sputnik/SPUTNIKBENCH.PRG -run -echo
+
+gif-sputnik:
+	$(MAKE) BUILD=build/sputnik VEX_DEFINES='BPP=8' build/sputnik/SPUTNIKGIF.PRG
+	$(call record_gif,build/sputnik/SPUTNIKGIF.PRG,$(BUILD)/sputnik.gif)
+
+$(BUILD)/INDEXEDTEST.PRG: tests/indexed.s $(DEMO_DEPS) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) -o $@ $< $(LIBFILE)
 
 # The teapot's strips, tessellated from the original Bezier patches (2 x 2 per
 # patch: 129 vertices, 218 faces, 347 edges; 3 x 3 would need more vertex slots)
@@ -365,8 +408,9 @@ run-teapot: $(BUILD)/TEAPOT.PRG
 run-spaceship: $(BUILD)/SPACESHIP.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run
 
-run-spaceship-filled: $(BUILD)/SPACESHIPFILLED.PRG
-	$(X16EMU) $(EMUFLAGS) -prg $< -run
+run-spaceship-filled:
+	$(MAKE) BUILD=build/indexed VEX_DEFINES='BPP=8' build/indexed/SPACESHIPFILLED.PRG
+	$(X16EMU) $(EMUFLAGS) -prg build/indexed/SPACESHIPFILLED.PRG -run
 
 bench: $(BUILD)/BENCH.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
@@ -389,8 +433,9 @@ bench-teapot: $(BUILD)/TEAPOTBENCH.PRG
 bench-spaceship: $(BUILD)/SPACESHIPBENCH.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
 
-bench-spaceship-filled: $(BUILD)/SPACESHIPFILLEDBENCH.PRG
-	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+bench-spaceship-filled:
+	$(MAKE) BUILD=build/indexed VEX_DEFINES='BPP=8' build/indexed/SPACESHIPFILLEDBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg build/indexed/SPACESHIPFILLEDBENCH.PRG -run -echo
 
 # Recordings go to build/<demo>.gif (vecdemo, strips, sprites, icosa, teapot, sphere). They run at
 # normal speed (in -warp mode the emulator renders only one frame in 64, which leaves gaps in the
@@ -421,8 +466,9 @@ gif-teapot: $(BUILD)/TEAPOTGIF.PRG
 gif-spaceship: $(BUILD)/SPACESHIPGIF.PRG
 	$(call record_gif,$<,$(BUILD)/spaceship.gif)
 
-gif-spaceship-filled: $(BUILD)/SPACESHIPFILLEDGIF.PRG
-	$(call record_gif,$<,$(BUILD)/spaceship-filled.gif)
+gif-spaceship-filled:
+	$(MAKE) BUILD=build/indexed VEX_DEFINES='BPP=8' build/indexed/SPACESHIPFILLEDGIF.PRG
+	$(call record_gif,build/indexed/SPACESHIPFILLEDGIF.PRG,$(BUILD)/spaceship-filled.gif)
 
 # record_gif program, gif-file
 define record_gif
@@ -443,5 +489,5 @@ test: $(BUILD)/VECDEMO.PRG $(BUILD)/VECTEST.PRG $(BUILD)/CUBE.PRG $(BUILD)/VEX25
 clean:
 	rm -rf $(BUILD) tests/__pycache__
 
-.PHONY: all run-cube run-sphere run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
+.PHONY: all build-sputnik run-sputnik bench-sputnik gif-sputnik run-cube run-sphere run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
         bench-icosa bench-teapot run-spaceship bench-spaceship gif-spaceship run-spaceship-filled bench-spaceship-filled gif-spaceship-filled profile-xform profile-mesh profile-erase profile-sprites gif gif-sprites gif-strips gif-icosa gif-teapot gif-sphere test clean FORCE

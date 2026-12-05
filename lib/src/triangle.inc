@@ -462,7 +462,7 @@ divide: jsr vex_muldiv          ; product's high word < dy; quotient fits 16 bit
         lda #DCSEL2
         sta VERA_CTRL
         stz FX_MULT
-        lda #FX_4BIT | FX_POLY
+        lda #PIXEL_FX | FX_POLY
         sta FX_CTRL
         stz VERA_CTRL           ; ADDR0: the top row
         lda vex_tri_a0l
@@ -473,7 +473,7 @@ divide: jsr vex_muldiv          ; product's high word < dy; quotient fits 16 bit
         sta VERA_ADDR_H
         lda #ADDRSEL1           ; ADDR1 steps one pixel (half a byte)
         sta VERA_CTRL
-        lda #INC_PLUS_HALF
+        lda #PIXEL_INC
         sta VERA_ADDR_H
         lda #DCSEL3             ; edge increments (writing their high bytes resets
         sta VERA_CTRL           ; the positions' fractions to half a pixel) ...
@@ -556,7 +556,12 @@ row:    lda VERA_DATA1          ; step half a row; ADDR1 = the row's left pixel
         ; A span of 256 pixels cannot index the run as a byte length.
         ldx #255
         bra enter
-short:  and #$0E
+short:
+.if ::BPP = 8
+        and #$1E               ; byte mode reports four low length bits, not three
+.else
+        and #$0E
+.endif
         lsr a
 have:   beq next
         tax                     ; enter vex_plot_run for that many pixels

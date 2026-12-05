@@ -7,6 +7,7 @@
 ; them; the test suite checks that the two agree.)
 .export vex_cfg_screen_w : absolute = SCREEN_W
 .export vex_cfg_screen_h : absolute = SCREEN_H
+.export vex_cfg_bpp : absolute = BPP
 .export vex_cfg_max_shape_verts : absolute = MAXVERTS
 .export vex_cfg_max_strip : absolute = MAXSTRIP
 .export vex_cfg_max_verts : absolute = VSLOTS

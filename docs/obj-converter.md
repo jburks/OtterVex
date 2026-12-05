@@ -2,7 +2,9 @@
 
 `tools/obj_to_asm.py` converts polygon OBJ geometry into a ca65 include for
 `vex_transform` and `vex_draw_mesh_wire`. It needs only Python 3.8+ and the standard
-library. It does not render the model or convert material colors yet.
+library. `--materials` additionally converts MTL diffuse colors for 8bpp rendering.
+`--texture-colors` requires Pillow (also used by the GIF tools) and implies
+`--materials`: it bakes texture samples into flat colors, not runtime texture mapping.
 
 ```sh
 python3 tools/obj_to_asm.py path/to/model.obj build/model.inc --prefix model
@@ -38,10 +40,29 @@ On WSL, use the mounted path for a Windows file, for example
   rounded to signed integers. These are computed from the final triangulated,
   quantized geometry, not from the OBJ's possibly smoothed vertex normals.
 
-OBJ texture coordinates and normals are read but not emitted. Material names are
-reported in the include's comments; MTL files, textures and per-face color
-assignments are not converted. The filled demo uses generated normals for neutral
-lighting rather than the source material colors.
+OBJ texture coordinates and normals are read but not emitted. With `--materials`,
+`mtllib` files are resolved relative to the OBJ, and MTL `newmtl` / `Kd` diffuse RGB
+values are read. Missing files or undefined used materials are errors. `Kd` must
+contain three finite values in 0..1; omitted `Kd` defaults to neutral 0.8.
+Other MTL records (including textures, transparency and specular lighting) are
+ignored. Per-triangle assignments survive triangulation and axis reflection.
+Without this flag the original geometry-only output remains available.
+
+With `--texture-colors`, plain `map_Kd` filenames are resolved relative to their
+MTL. Each triangulated face samples its UV centroid, with OBJ's upward V axis
+flipped for image coordinates and out-of-range UVs clamped to the image border.
+Negative UV references and per-corner UV seams are retained. Missing/unreadable
+textures, missing/invalid UV references on textured faces, and absent `map_Kd`
+records are explicit errors. Map options are not supported. Untextured materials
+retain `Kd`; textured faces use the image RGB directly (not multiplied by `Kd`).
+Pillow median-cut quantization shares at most `--texture-color-budget 31` colors
+(valid range 1..31), including untextured faces, reusing the existing eight-shade
+material ramps. One sample cannot retain within-triangle patterns, transparency,
+or fine detail; this is a flat-color approximation of the original texture.
+
+The indexed palette reserves entries 0..7 as black, then eight shades per used
+material (ambient 50% through full diffuse intensity), rounded to VERA RGB444.
+At most 31 used materials fit; unassigned faces use neutral gray.
 
 The current mesh API accepts **248 referenced vertices** and **254 triangles**,
 after triangulation. Oversized meshes are rejected, not partitioned or decimated.
@@ -68,6 +89,9 @@ Include the generated data in your program's `RODATA` segment:
 | `model_faces` | Three byte-sized vertex indices per triangle; `vex_mesh_faces` |
 | `model_edges` | `a,b,face0,face1` per edge, `$FF` for a missing face; `vex_mesh_edges` |
 | `model_normals` | Optional (`--normals`): six contiguous x/y/z low/high arrays of `MODEL_NFACE` entries, in triangle order; `vex_xf_src` |
+| `model_face_material` | Optional (`--materials`): one base palette index per triangle (8, 16, ...); add a light level 0..7 |
+| `model_material_palette` / `_end` | Optional: VERA `$GB,$0R` bytes starting at palette entry 0 |
+| `MODEL_NMATERIAL` | Number of used material shade ramps |
 
 The vertex layout matches the teapot's `tp_src`. Use
 [the teapot demo](../demos/asm/teapot.s) as the caller example: replace its `TP_*`
@@ -80,29 +104,69 @@ camera/projection setup.
 Edges include triangulation diagonals. Wireframe rendering uses back-face
 culling, not full hidden-surface removal. The spaceship demo also shows how to
 project the vertex pool and fill depth-sorted triangles. This is demo code,
-not a new library filled-mesh API; material/palette conversion remains separate work.
+not a new library filled-mesh API.
 
 ## Spaceship demos
 
+### Sputnik satellite
+
+The optional [Sputnik demo](../demos/asm/sputnik.s) shares the spaceship's filled
+renderer, camera depth 330 and default import radius 100. It uses a separate
+8bpp library and generated model in `build/sputnik`: a centered 180x120 window
+in a double-buffered bitmap, not sprites. The supplied `PUSHILIN_satellite.obj`
+fits with 60 vertices, 92 triangles and 138 edges. Its companion MTL supplies
+one gray diffuse material and references `PUSHILIN_satellite.png`. The Sputnik
+recipe opts into texture-to-flat colors so its atlas colors become shaded ramps
+instead of importing only gray. Changes to companion PNG files trigger reimport.
+
+```sh
+make build-sputnik SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+make run-sputnik SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+make bench-sputnik SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+make gif-sputnik SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj
+```
+
+Keep the OBJ, its relative MTL and referenced PNG together outside the repository. None is
+bundled or required by `make all`. Alternatively pre-import
+`build/sputnik/sputnik.inc` using `--prefix ship --normals --materials --texture-colors`; the
+shared renderer intentionally uses the `ship` labels. Run/GIF builds rotate
+for six seconds and report counters; the benchmark uses ten seconds.
+Programs are `build/sputnik/SPUTNIK{,BENCH,GIF}.PRG`; GIF output is
+`build/sputnik.gif` (retimed) and `build/sputnik-raw.gif` (original capture).
+The same painter-ordering and near-plane limitations described below apply.
+The previous gray-only stable-emulator capture measured 120 presented frames / 360 VSYNCs (**19.84 fps**);
+the retimed GIF lasts 5.95 s. Four rotation phases were visually inspected.
+Sputnik has not yet been validated on hardware.
+The texture-colored build/capture remains unvalidated: the local external model
+directory lacks the referenced `PUSHILIN_satellite.png`, so reimport fails explicitly
+rather than silently falling back to gray. These timings and visual observations
+describe the previous gray capture, not the new texture-color path.
+
+### Spaceship variants
+
 The optional [spaceship demo](../demos/asm/spaceship.s) uses `build/spaceship.inc`,
-generated with `--prefix ship --normals` and the default radius 100:
+generated with `--prefix ship --normals` and the default radius 100. The filled
+targets build an independent 8bpp library under `build/indexed` (120 rows, double
+buffered bitmap, not sprites), leaving ordinary 4bpp builds unchanged:
 
 ```sh
 python3 tools/obj_to_asm.py path/to/Lo_poly_Spaceship.obj build/spaceship.inc --prefix ship --normals
 make run-spaceship
 make gif-spaceship
 make bench-spaceship
-make run-spaceship-filled
-make gif-spaceship-filled
-make bench-spaceship-filled
+make run-spaceship-filled SPACESHIP_OBJ=path/to/Lo_poly_Spaceship.obj
+make gif-spaceship-filled SPACESHIP_OBJ=path/to/Lo_poly_Spaceship.obj
+make bench-spaceship-filled SPACESHIP_OBJ=path/to/Lo_poly_Spaceship.obj
 ```
 
 Both variants run for approximately six seconds, rotating once, then print
 frame/VSYNC counters. Their benchmarks run for ten seconds. Wireframe uses the
 existing mesh API. Filled (`--asm-define FILLED`) projects each vertex once, sorts
 triangles by summed camera-space depth with two stable byte radix passes, and
-calls `vex_draw_triangle` from far to near. Rotated unit normals select gray
+calls `vex_draw_triangle` from far to near. Rotated unit normals select material
 shades with ambient and camera-facing directional lighting; back faces are culled.
+Alternatively import `build/indexed/spaceship.inc` explicitly with
+`--prefix ship --normals --materials` before running the filled targets.
 More than 32 visible triangles require full-buffer erasing.
 
 The filled demo's camera depth 330 and default radius 100 keep every vertex ahead
@@ -121,7 +185,7 @@ Measured in the stable emulator at 8 MHz:
 | Variant | Presented frames / VSYNCs | Frame rate | Retimed GIF duration |
 |---|---|---|---|
 | Wireframe | 120 / 360 | 19.84 fps | 5.95 s |
-| Filled | 61 / 364 | 9.98 fps | 5.91 s |
+| Filled (8bpp MTL colors) | 62 / 365 | 10.11 fps | 5.93 s |
 
 Rates use `frames / VSYNCs * (25_000_000 / (800 * 525))`. GIF capture starts
 after the second presentation, so its duration is slightly shorter than the

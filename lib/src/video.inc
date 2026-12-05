@@ -1,5 +1,5 @@
 ; Video and interrupt services: saving and restoring the machine's video state,
-; the double-buffered 320x240 4bpp bitmap and 16-colour palette, the VSYNC
+; the double-buffered 4bpp or reduced-height 8bpp bitmap and palette, the VSYNC
 ; interrupt, and the buffer flip. Public as vex_save_state and so on (exports.inc); the
 ; demos' frame loop (demos/asm/system.inc) and the C adapter (lib/c/c_video.s) use them.
 ;
@@ -28,7 +28,13 @@ vex_video_save_l0tile: .res 1
 vex_video_save_l0hs:  .res 1
 vex_video_save_hstart: .res 1
 vex_video_save_hstop: .res 1
+vex_video_save_vstart: .res 1
+vex_video_save_vstop: .res 1
+.if ::BPP = 8
+vex_video_save_pal:   .res 512
+.else
 vex_video_save_pal:   .res 32
+.endif
 
 
 .segment "CODE"
@@ -54,6 +60,10 @@ vex_video_save_pal:   .res 32
         sta vex_video_save_hstart
         lda VERA_DC_HSTOP
         sta vex_video_save_hstop
+        lda VERA_DC_VSTART
+        sta vex_video_save_vstart
+        lda VERA_DC_VSTOP
+        sta vex_video_save_vstop
         stz VERA_CTRL
         jsr vex_video_palette_addr
         ldx #0
@@ -62,6 +72,17 @@ vex_video_save_pal:   .res 32
         inx
         cpx #32
         bne :-
+.if ::BPP = 8
+        ldx #32
+:       lda VERA_DATA0
+        sta vex_video_save_pal,x
+        inx
+        bne :-
+:       lda VERA_DATA0
+        sta vex_video_save_pal+256,x
+        inx
+        bne :-
+.endif
         rts
 .endproc
 
@@ -174,7 +195,7 @@ overlap:
         lda #64                 ; 2x scale: 320x240
         sta VERA_DC_HSCALE
         sta VERA_DC_VSCALE
-        lda #$06                ; bitmap, 4bpp
+        lda #$04 | (BPP / 4 + 1)
         sta VERA_L0_CONFIG
         lda vex_buf0_addr+1     ; tile base = buffer 0's address bits 16:11, width 320
         lsr a
@@ -189,6 +210,10 @@ overlap:
         sta VERA_DC_HSTART
         lda #(320 + SCREEN_W) / 4
         sta VERA_DC_HSTOP
+        lda #(240 - SCREEN_H) / 2
+        sta VERA_DC_VSTART
+        lda #(240 + SCREEN_H) / 2
+        sta VERA_DC_VSTOP
         stz VERA_CTRL
         lda vex_video_save_video
         and #$0F                ; keep output mode, show only layer 0
@@ -208,7 +233,7 @@ overlap:
 
         lda #DCSEL2             ; FX back to 4-bit line mode, for drawing
         sta VERA_CTRL
-        lda #FX_4BIT | FX_LINE
+        lda #PIXEL_FX | FX_LINE
         sta FX_CTRL
         jsr vex_target_screen       ; draw into the screen (vex_begin_frame does this too)
         clc
@@ -268,6 +293,10 @@ overlap:
         sta VERA_DC_HSTART
         lda vex_video_save_hstop
         sta VERA_DC_HSTOP
+        lda vex_video_save_vstart
+        sta VERA_DC_VSTART
+        lda vex_video_save_vstop
+        sta VERA_DC_VSTOP
         stz VERA_CTRL
         jsr vex_video_palette_addr
         ldx #0
@@ -276,6 +305,17 @@ overlap:
         inx
         cpx #32
         bne :-
+.if ::BPP = 8
+        ldx #32
+:       lda vex_video_save_pal,x
+        sta VERA_DATA0
+        inx
+        bne :-
+:       lda vex_video_save_pal+256,x
+        sta VERA_DATA0
+        inx
+        bne :-
+.endif
         lda #$93                ; clear screen
         jmp CHROUT
 .endproc

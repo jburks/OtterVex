@@ -16,7 +16,8 @@
  *     }
  *     vex_shutdown();
  *
- * Colours are palette indices in both nibbles (0xDD is colour 13). The screen is
+ * Colours in 4bpp are indices in both nibbles (0xDD is colour 13); in 8bpp
+ * they are plain palette indices (0..255). The screen is
  * VEX_SCREEN_W x VEX_SCREEN_H pixels, origin top left. Do not use conio, printf or
  * other KERNAL screen output between vex_begin_frame and vex_end_frame.
  */
@@ -32,12 +33,12 @@
 #define VEX_ERR_RANGE   2               /* a region runs past VEX_VRAM_LIMIT (or beyond VRAM) */
 #define VEX_ERR_OVERLAP 3               /* two regions overlap */
 #define VEX_ERR_SIZE    4               /* a sprite size other than 32 or 64 */
-#define VEX_BUF_SIZE    38400UL         /* bytes in a screen buffer */
 #define VEX_VRAM_LIMIT  0x1F9C0UL       /* VERA's registers in VRAM start here */
 
 /* The VRAM layout, before vex_init: the two screen buffers (2 KB aligned, VEX_BUF_SIZE
  * bytes each) and the multiplier scratch (256-byte aligned, 4 bytes), all ending at or
- * below VEX_VRAM_LIMIT and not overlapping. Defaults 0x00000, 0x0A000, 0x13600. Returns 0,
+ * below VEX_VRAM_LIMIT and not overlapping. Defaults 0x00000, 0x0A000, 0x13600
+ * (scratch 0x13800 in 8bpp). Returns 0,
  * or a VEX_ERR_* code (the layout is then unchanged). */
 unsigned char __fastcall__ vex_set_vram(unsigned long buf0, unsigned long buf1,
                                         unsigned long scratch);

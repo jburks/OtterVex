@@ -29,6 +29,7 @@ Two kinds of setting. **Constants** that your program sees, defined by `ottervex
 |---|---|---|
 | `VEX_SCREEN_W` | 180 | Screen window width, at most 256. With the demos' frame loop, `(320 - VEX_SCREEN_W)` must also be a multiple of 4. |
 | `VEX_SCREEN_H` | 240 | Screen window height, at most 240 (the bitmap has 240 rows). |
+| `VEX_BPP` | 4 | Bitmap depth: 4 or 8. Must match library `BPP`. |
 | `VEX_ERASE_FILL`, `VEX_ERASE_REDRAW`, `VEX_ERASE_RECT`, `VEX_ERASE_AUTO` | 1, 0, 2, 3 | Values of `vex_erase_mode`. |
 | `VEX_MAX_SHAPE_VERTS` | 32 | Vertices in a shape. |
 | `VEX_MAX_STRIP` | 48 | Vertices in a triangle strip. |
@@ -42,14 +43,27 @@ SCREEN_H=200 ERASE_MODE=0'`, passed to the assembler as `--asm-define`):
 | Name | Default | Meaning |
 |---|---|---|
 | `SCREEN_W`, `SCREEN_H` | 180, 240 | The window the library clips to and erases. |
+| `BPP` | 4 | Set to 8 for byte-per-pixel indexed bitmaps. Default height then becomes 120. |
 | `ERASE_MODE` | `ERASE_FILL` | Initial value of `vex_erase_mode`. |
 
-A library built with other values needs the same `VEX_SCREEN_W` and `VEX_SCREEN_H`
+A library built with other values needs the same `VEX_BPP`, `VEX_SCREEN_W` and `VEX_SCREEN_H`
 defined (before including `ottervex.inc`) in the program; the sizes of the other
 constants are fixed. The library exports the values it was built with, and the link
 fails if a program disagrees ("ottervex.lib was built with a different SCREEN_W"). The
 internal limits (`MAXREC = 255` line records per buffer, `MAXTRI = 32` triangle records
 per buffer, `SPRREC = 64` line records for a sprite target) are in `lib/src/vex_config.inc`.
+
+For a separate indexed build, use
+`make BUILD=build/indexed VEX_DEFINES='BPP=8' build/indexed/ottervex.lib`.
+The 320-byte row stride supports a 120-row maximum window with the default
+double-buffer addresses (`SCREEN_H` must be even, in 2..120). Each 8bpp buffer reserves one additional blank row for
+the composer's phase at nonzero `VSTART` (`VEX_BUF_SIZE` = 38,720 at height 120).
+The visible window is centered with `VSTART`/`VSTOP`; video shutdown restores
+these limits and all 256 palette entries. The default multiplier scratch moves
+from `$13600` to `$13800` in 8bpp to stay beyond the guard row.
+Pass ordinary 0..255 palette indices
+to color inputs, not duplicated nibbles. 4bpp sprite targets are supported only
+in the default 4bpp build; `vex_target_sprite` returns `VEX_ERR_SIZE` in 8bpp.
 
 ## Frame control
 
@@ -474,7 +488,7 @@ The library's **video routines** set up the display for a frame loop:
 |---|---|
 | `vex_save_state` | Remembers the video registers and palette. Call first. |
 | `vex_check_vram` | Checks the VRAM layout ([below](#the-vram-layout)): carry clear if usable, else carry set and A = the error. |
-| `vex_init_video` | Checks the VRAM layout (refusing it as `vex_check_vram` does, changing nothing), then sets up the two 320x240 4bpp buffers there (cleared), a `VEX_SCREEN_W` x `VEX_SCREEN_H` window, the demos' 16-color palette ([Colors](concepts.md#colors)) and the screen as the render target, and puts the library's own state (target, line and triangle lists) in a known start state whatever memory held before. Call it before any other drawing routine. |
+| `vex_init_video` | Checks the VRAM layout (refusing it as `vex_check_vram` does, changing nothing), then clears the two configured bitmap buffers, centers a `VEX_SCREEN_W` x `VEX_SCREEN_H` window, installs the demos' first 16 palette entries ([Colors](concepts.md#colors)) and selects the screen as the render target. Establishes the library's state whatever memory held before. Call before any other drawing routine. |
 | `vex_install_irq` | Chains a VSYNC handler to the KERNAL's that counts `vex_frames` (zero page). |
 | `vex_wait_vsync` | Sleeps the CPU (`WAI`) until the next VSYNC. Needs interrupts enabled. |
 | `vex_flip` | Shows the buffer just drawn and switches `vex_draw_base`/`vex_draw_bank` to the other one. |
@@ -487,9 +501,9 @@ set before `vex_init_video` as 17-bit addresses, three bytes each (low, middle, 
 
 | Variable | Default | Requirement |
 |---|---|---|
-| `vex_buf0_addr` | `$00000` | 2 KB aligned (VERA's bitmap base); `VEX_BUF_SIZE` (38,400) bytes |
+| `vex_buf0_addr` | `$00000` | 2 KB aligned (VERA's bitmap base); `VEX_BUF_SIZE` bytes (38,400 in 4bpp; 38,720 at 120 rows in 8bpp) |
 | `vex_buf1_addr` | `$0A000` | the same |
-| `vex_scratch_addr` | `$13600` | 256-byte aligned; 4 bytes |
+| `vex_scratch_addr` | `$13600` (4bpp), `$13800` (8bpp) | 256-byte aligned; 4 bytes |
 
 All three must end at or below `VEX_VRAM_LIMIT` (`$1F9C0`, where VERA's sound, palette
 and sprite attributes start) and must not overlap. `vex_init_video` (and

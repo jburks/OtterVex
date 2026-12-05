@@ -36,7 +36,9 @@ vex_buf_rc_g0:      .res 1
         inc a
         sta vex_buf_rc_yend
         lda vex_buf_rc_x0,x
+.if ::BPP = 4
         lsr a
+.endif
         lsr a
         lsr a
         sta vex_buf_rc_g0               ; first group
@@ -44,7 +46,9 @@ vex_buf_rc_g0:      .res 1
         asl a
         sta vex_buf_rc_off              ; ... as a byte offset into the row
         lda vex_buf_rc_x1,x
+.if ::BPP = 4
         lsr a
+.endif
         lsr a
         lsr a
         sec

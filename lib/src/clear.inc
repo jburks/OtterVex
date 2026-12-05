@@ -16,8 +16,9 @@ vex_clear_hinc: .res 1              ; vex_clear_visible, vex_buf_clear_rect: bit
         lda vex_draw_bank
         ora #INC_4
         sta VERA_ADDR_H
-        ldy #2                  ; 2 * 150 * 32 writes * 4 bytes = 38400
-        lda #0                  ; mask 0: write all four cached bytes
+.if ::BPP = 4
+        ldy #2
+        lda #0
 outer:  ldx #150
 inner:
 .repeat 32
@@ -27,6 +28,18 @@ inner:
         bne inner
         dey
         bne outer
+.else
+        ldy #BUF_SIZE / ROW_BYTES
+        lda #0                  ; mask 0: write all four cached bytes
+outer:
+.repeat ::ROW_BYTES / 4
+        sta VERA_DATA0
+.endrepeat
+        dey
+        beq :+
+        jmp outer
+:
+.endif
 
         jmp vex_clear_finish
 .endproc
@@ -55,7 +68,13 @@ row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start, stepping 4 by
 .endrepeat
         inx
         cpx #SCREEN_H
+.if ::BPP = 4
         bne row
+.else
+        beq :+
+        jmp row
+:
+.endif
         jmp vex_clear_finish
 .endproc
 
@@ -80,7 +99,7 @@ row:    lda vex_tab_rowlo,x             ; ADDR0 = the row's start, stepping 4 by
 .proc vex_clear_finish
         lda #DCSEL2
         sta VERA_CTRL
-        lda #FX_4BIT | FX_LINE
+        lda #PIXEL_FX | FX_LINE
         sta FX_CTRL
         rts
 .endproc
