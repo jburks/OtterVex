@@ -62,8 +62,9 @@ several demos.
 - The supplied `Lo_poly_Spaceship.obj` fits: 162 vertices, 125 source faces
   (117 quads, 8 triangles), 242 output triangles, 389 edges (52 boundary edges),
   three materials. Converted as `build/spaceship.inc` with `--prefix ship`.
-  Colors, textures and per-face material assignments are deferred; the output
-  is usable now with the monochrome wireframe mesh API.
+  Colors, textures and per-face material assignments are deferred (on the
+  backlog, §9); the output is usable now with the wireframe and flat-shaded
+  mesh demos.
 - Validated the actual generated include by assembling it and rendering through
   the library: all 162 vertices / 242 faces passed to the renderer, 1,047 nonzero
   bitmap bytes at yaw 37 / pitch 14 / depth 330. A new host-side `test_obj`
@@ -92,7 +93,7 @@ several demos.
 - Reimport with `--prefix ship --normals` for the filled variant. The converter's
   optional normals are generated from final quantized geometry, scaled to 127,
   in the same six-array transform layout; default geometry output is unchanged.
-  Material colors/textures are still ignored.
+  Material colors/textures are still ignored (deferred: see the backlog, §9).
 - Depth sorting and lighting belong to the demo, not a new library mesh API.
   Radius 100 / camera depth 330 keep the mesh ahead of the near plane. There
   is no filled near-plane clipping or Z-buffer; centroid painter ordering is
@@ -230,7 +231,7 @@ the public ones are the same with a `vex_` prefix (`vex_draw_line`, `vex_lx0`).
   `test_interface` checks the rule with `od65 --dump-dbgsyms` (338 labels; with one prefix it can no longer catch a public name missing from `ottervex.inc`). Renamed: `tslope` -> `vex_tri_slope`,
   `set_line_core` -> `vex_line_set_core`, `track_tri` -> `vex_tri_track`, `erase_triangles` -> `vex_tri_erase`,
   `edge_clip` -> `vex_clip_edge`. Every program built byte-identical before/after. Purpose: lets the library be
-  split into several objects (memory, see backlog) without names reaching programs. Older notes below were converted
+  split into several objects (memory, see the §9 backlog) without names reaching programs. Older notes below were converted
   where a name was distinctive; short ones (`t`, `ln`, `cur`, `face`, `next`) are as they were.
 
 ### Display
@@ -663,6 +664,19 @@ Done so far: `vex_transform` (-23% of the teapot frame at the time), fused `vex_
 measured at 0.6k, and reverted. Teapot ~260k, ~29 fps.
 
 ## 9. Next steps (reviewed 2026-11-22)
+
+**Backlog (2026-12-04).** "Deferred" and "backlog" mean the same thing in this file: work that is wanted but not
+scheduled. Everything marked deferred anywhere above is listed here, along with the older open items below
+("Requested by the user", "Engineering proposals", "Small tidy-ups", "Other"), which are part of the same backlog.
+Deferred from the OBJ/spaceship work:
+- **Material colors:** read the MTL file and assign per-face colors, within the 16-color palette limit
+  (the supplied spaceship uses three materials; the demos are monochrome or neutral gray).
+- **Textures and UVs:** the converter parses texture coordinates but does not emit them.
+- **Library filled-mesh API:** the filled spaceship's projection, depth sorting and lighting are demo code in
+  `demos/asm/spaceship.s`; a reusable `vex_` routine does not exist.
+- **Filled-mesh near-plane clipping:** the demo relies on camera depth 330 keeping the model in front of the near plane.
+- **Better hidden-surface handling:** centroid painter's ordering is wrong for intersecting or depth-overlapping triangles.
+- **Hardware validation** of filled-triangle clipping and both spaceship demos (only the earlier demos have run on hardware).
 
 **Done since the 2026-11-21 review:** the commits (pushed through `1a311d8`), one emulator setting (`X16EMU_DIR`, the
 stable clone), automatic erase tracking (`ERASE_AUTO`), the sprite demos at 60 fps (exact reciprocal slopes,
