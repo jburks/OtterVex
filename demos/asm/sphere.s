@@ -11,7 +11,7 @@ VERA_DC_VSTOP = $9F2C
 VERA_L0_HSCROLL_L = $9F30
 GRID_MAP = $00000
 GRID_TILE = $01000
-GRID_PALETTE = $1FA16          ; Colors 11-15 (13 stays white); sphere uses 9 and 13.
+GRID_PALETTE = $1FA1C          ; Colors 14 and 15; sphere uses 9 and 13.
 SPRITE_IMAGE0 = $14000
 SPRITE_IMAGE1 = $14800
 SPRITE_ATTR = $1FC08            ; Sprite 1; sprite 0 belongs to the mouse.
@@ -36,8 +36,10 @@ FLOOR_Y = DISPLAY_H - 1 - BALL_RADIUS - 32
 PEAK_Y = 47
 HORIZONTAL_SPEED = $0140        ; 8.8 fixed point: 1.25 pixels per VSYNC.
 BOUNCE_PERIOD = 114
-VERTEX_COUNT = 26
-FACE_COUNT = 32
+RINGS = 6                       ; latitude rings between the poles
+RING_SIZE = 10                   ; vertices in each ring
+VERTEX_COUNT = 2 + RINGS*RING_SIZE
+FACE_COUNT = (RINGS+1)*RING_SIZE
 
 .segment "LOADADDR"
         .word $0801
@@ -272,7 +274,7 @@ init_background:
 :       lda grid_palette,x
         sta VERA_DATA0
         inx
-        cpx #10
+        cpx #4
         bne :-
         lda #$02                ; 4bpp tiles, 32x32 map.
         sta VERA_L0_CONFIG
@@ -544,27 +546,29 @@ transform_sphere:
         ldx #VERTEX_COUNT                ; and all of them projected at once into the vertex slots
         jmp vex_project_verts
 
-draw_faces:                     ; every face from the projected vertex pool (the slots)
-        lda #FACE_COUNT
+draw_faces:                     ; every face from the projected vertex pool (the slots), in two
+        ldx #0                  ; calls (northern and southern halves): one call takes at most
+        jsr draw_half           ; 256 strip indices
+        ldx #1
+draw_half:                      ; X = 0 or 1
+        lda half_faces,x
         sta vex_istrip_n
-        lda #<face_sizes
+        lda half_sizes_lo,x
         sta vex_istrip_sizes
-        lda #>face_sizes
+        lda half_sizes_hi,x
         sta vex_istrip_sizes+1
-        lda #<face_strips
+        lda half_strips_lo,x
         sta vex_istrip_index
-        lda #>face_strips
+        lda half_strips_hi,x
         sta vex_istrip_index+1
-        lda #<face_colors
+        lda half_colors_lo,x
         sta vex_istrip_colors
-        lda #>face_colors
+        lda half_colors_hi,x
         sta vex_istrip_colors+1
         jmp vex_draw_strips_indexed
 
 .segment "RODATA"
-; 11 light magenta $E6E (lit faces), 12 dark magenta $606 (shaded faces), 13 white (the
-; sphere's), 14 light gray $CCC (the wall), 15 magenta $B1A (the bars' middle)
-grid_palette: .byte $6E, $0E, $06, $06, $FF, $0F, $CC, $0C, $1A, $0B
+grid_palette: .byte $CC, $0C, $1A, $0B  ; Light gray $CCC, magenta $B1A.
 ; (2i-63)^2 for i = 0..63: twice the distance from the image centre, squared
 shadow_sq_lo:
 .repeat SPRITE_SIZE, I
@@ -586,12 +590,12 @@ bounce_y:
         .byte FLOOR_Y - (4*(FLOOR_Y-PEAK_Y)*T*(BOUNCE_PERIOD-T))/(BOUNCE_PERIOD*BOUNCE_PERIOD)
 .endrepeat
 
-; North pole, three eight-vertex latitude rings, then south pole; radius 28 (the largest
-; whose projection stays inside the 64x64 sprite at every rotation, allowing for rounding).
+; North pole, the latitude rings (-64.2857, -38.5714, -12.8571, 12.8571, 38.5714, 64.2857 degrees), then south pole; radius 28 (the
+; largest whose projection stays inside the 64x64 sprite at every rotation, allowing for rounding).
 ; The vertices: x, y, z
-.define VX_LIST 0, 20, 14, 0, -14, -20, -14, 0, 14, 28, 20, 0, -20, -28, -20, 0, 20, 20, 14, 0, -14, -20, -14, 0, 14, 0
-.define VY_LIST -28, -20, -20, -20, -20, -20, -20, -20, -20, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20, 20, 20, 20, 20, 20, 20, 28
-.define VZ_LIST 0, 0, 14, 20, 14, 0, -14, -20, -14, 0, 20, 28, 20, 0, -20, -28, -20, 0, 14, 20, 14, 0, -14, -20, -14, 0
+.define VX_LIST 0, 12, 10, 4, -4, -10, -12, -10, -4, 4, 10, 22, 18, 7, -7, -18, -22, -18, -7, 7, 18, 27, 22, 8, -8, -22, -27, -22, -8, 8, 22, 27, 22, 8, -8, -22, -27, -22, -8, 8, 22, 22, 18, 7, -7, -18, -22, -18, -7, 7, 18, 12, 10, 4, -4, -10, -12, -10, -4, 4, 10, 0
+.define VY_LIST -28, -25, -25, -25, -25, -25, -25, -25, -25, -25, -25, -17, -17, -17, -17, -17, -17, -17, -17, -17, -17, -6, -6, -6, -6, -6, -6, -6, -6, -6, -6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 28
+.define VZ_LIST 0, 0, 7, 12, 12, 7, 0, -7, -12, -12, -7, 0, 13, 21, 21, 13, 0, -13, -21, -21, -13, 0, 16, 26, 26, 16, 0, -16, -26, -26, -16, 0, 16, 26, 26, 16, 0, -16, -26, -26, -16, 0, 13, 21, 21, 13, 0, -13, -21, -21, -13, 0, 7, 12, 12, 7, 0, -7, -12, -12, -7, 0
 ; ... as vex_transform reads them: six arrays, x/y/z low bytes then high bytes
 xf_source:
         .lobytes VX_LIST
@@ -602,25 +606,38 @@ xf_source:
         .hibytes VZ_LIST
 ; One strip per checker: polar triangles and outward-wound middle quads.
 face_strips:
-.repeat 8, I
-        .byte 0, 1+I, 1+((I+1) .mod 8)
+.repeat RING_SIZE, I
+        .byte 0, 1+I, 1+((I+1) .mod RING_SIZE)
 .endrepeat
-.repeat 2, B
-    .repeat 8, I
-        .byte 1+8*B+I, 9+8*B+I
-        .byte 1+8*B+((I+1) .mod 8), 9+8*B+((I+1) .mod 8)
+.repeat RINGS-1, B
+    .repeat RING_SIZE, I
+        .byte 1+RING_SIZE*B+I, 1+RING_SIZE*(B+1)+I
+        .byte 1+RING_SIZE*B+((I+1) .mod RING_SIZE), 1+RING_SIZE*(B+1)+((I+1) .mod RING_SIZE)
     .endrepeat
 .endrepeat
-.repeat 8, I
-        .byte 17+I, 25, 17+((I+1) .mod 8)
+.repeat RING_SIZE, I
+        .byte 1+RING_SIZE*(RINGS-1)+I, VERTEX_COUNT-1, 1+RING_SIZE*(RINGS-1)+((I+1) .mod RING_SIZE)
 .endrepeat
-face_sizes:
-        .byte 3, 3, 3, 3, 3, 3, 3, 3
-        .byte 4, 4, 4, 4, 4, 4, 4, 4
-        .byte 4, 4, 4, 4, 4, 4, 4, 4
-        .byte 3, 3, 3, 3, 3, 3, 3, 3
-face_colors:
-        .byte $99, $DD, $99, $DD, $99, $DD, $99, $DD
-        .byte $DD, $99, $DD, $99, $DD, $99, $DD, $99
-        .byte $99, $DD, $99, $DD, $99, $DD, $99, $DD
-        .byte $DD, $99, $DD, $99, $DD, $99, $DD, $99
+face_strips_end:
+; The two halves, split between bands: the northern cap and NORTH_BANDS bands of quads, then
+; the rest (with an even RINGS, the southern half has one band more)
+NORTH_BANDS = (RINGS-1)/2
+NORTH_FACES = RING_SIZE*(1+NORTH_BANDS)
+HALF_STRIPS = 3*RING_SIZE + 4*RING_SIZE*NORTH_BANDS
+.assert RING_SIZE .mod 2 = 0, error, "RING_SIZE must be even (the checkerboard wraps around)"
+.assert HALF_STRIPS <= 256 && face_strips_end-face_strips-HALF_STRIPS <= 256, error, "a half has more than 256 strip indices"
+half_faces:     .byte NORTH_FACES, FACE_COUNT-NORTH_FACES
+half_strips_lo: .lobytes face_strips, face_strips+HALF_STRIPS
+half_strips_hi: .hibytes face_strips, face_strips+HALF_STRIPS
+half_sizes_lo:  .lobytes face_sizes, face_sizes+NORTH_FACES
+half_sizes_hi:  .hibytes face_sizes, face_sizes+NORTH_FACES
+half_colors_lo: .lobytes face_colors, face_colors+NORTH_FACES
+half_colors_hi: .hibytes face_colors, face_colors+NORTH_FACES
+face_sizes:                     ; triangles at the poles, quads between the rings
+.repeat FACE_COUNT, F
+        .byte 4 - (F < RING_SIZE) - (F >= FACE_COUNT-RING_SIZE)
+.endrepeat
+face_colors:                    ; a checkerboard: alternate along each band and from band to band
+.repeat FACE_COUNT, F
+        .byte $99 + ($DD-$99) * (((F / RING_SIZE) + F) & 1)
+.endrepeat

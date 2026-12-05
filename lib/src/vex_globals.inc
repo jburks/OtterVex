@@ -15,6 +15,7 @@
 .globalzp vex_scy, vex_shp, vex_sscale
 
 ; RAM, code and tables
+.global vex_clip_intersect, vex_tri_clip, vex_tri_draw_inside
 .global vex_near_cut, vex_near_edge3
 .global vex_hook_lflush, vex_hook_lcore, vex_hook_lerase, vex_hook_terase, vex_core_rts
 .global vex_line_install, vex_line_erase, vex_clear_setup, vex_clear_finish

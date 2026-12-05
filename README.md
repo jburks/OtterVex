@@ -14,6 +14,7 @@ C, and the test suite.
 | `include/` | **C interface**: `ottervex.h` (see `docs/c-guide.md`). |
 | `demos/` | Demo programs and their data (`minimal.s` is the smallest); `demos/c/` has C ports. Not needed by the library. |
 | `tests/` | Emulator-driven test suite (`make test`), and the cycle-exact profiler (`tests/profile_transform.py`, `tests/x16mcp.py`, `tests/profile/`). |
+| `tools/` | Host utilities, including `obj_to_asm.py` for polygon OBJ mesh conversion (see `docs/obj-converter.md`). |
 | `Makefile` | Builds the demos and runs tests, benchmarks and recordings. |
 | `build/` | All generated files. `make clean` removes it. |
 
@@ -42,8 +43,10 @@ The modules in `lib/src/`:
 | `buffer.inc` | `vex_begin_frame`, `vex_end_frame`, `vex_clear_buffer`, `vex_clear_visible`. |
 | `line.inc` | Vectors: `vex_draw_line`, `vex_line_core`, `vex_lines_flush`, line lists. |
 | `clip.inc` | `vex_clip_line` (2D clipping). |
+| `clip_edge.inc` | Rounded intersections shared by line and filled-triangle clipping. |
 | `shape.inc` | Lists of vectors: `vex_draw_shape`. |
 | `triangle.inc` | Filled triangles: `vex_draw_triangle`. |
+| `tri_clip.inc` | Target-rectangle clipping and triangle fans for off-screen filled triangles. |
 | `triangle_wire.inc` | Wireframe triangles: `vex_draw_triangle_wire`. |
 | `strip.inc` | Filled triangle strips: `vex_draw_strip`, `vex_draw_strips_indexed`. |
 | `strip_wire.inc` | Wireframe triangle strips: `vex_draw_strip_wire`. |
@@ -102,7 +105,7 @@ front-facing, as in OpenGL; back-facing triangles are culled.
 | `vex_draw_line` | `vex_lx0`, `vex_ly0`, `vex_lx1`, `vex_ly1`, `vex_lcolor`; both ends on screen. |
 | `vex_clip_line` | vertex slots Y and X; any position within ±16,383. |
 | `vex_draw_shape` | `vex_shp` (shape data), `vex_scx`, `vex_scy`, `vex_sang`, `vex_sscale`, `vex_scolor`. Shape format: `.byte n, radius`, then `.word x, y` pairs, then path ops (`$80|i` move, `i` draw, `$FF` end). |
-| `vex_draw_triangle` | `vex_tx/vex_txh`, `vex_ty/vex_tyh` (3 each), `vex_tcolor`; vertices on screen. |
+| `vex_draw_triangle` | `vex_tx/vex_txh`, `vex_ty/vex_tyh` (3 each), `vex_tcolor`; clipped, coordinates within +/-16,383. |
 | `vex_draw_triangle_wire` | same inputs; clipped. |
 | `vex_draw_strip`, `vex_draw_strip_wire` | `vex_strip_x/xh`, `vex_strip_y/yh`, `vex_strip_n` (≤ 48), `vex_strip_color`. |
 | `vex_draw_strip3d_wire` | the above plus `vex_strip_z/zh`, camera space; near plane at `VEX_Z_NEAR`. |
@@ -145,6 +148,7 @@ Assembly demos and their data are in `demos/asm/`, the C demos in `demos/c/`.
 | `strips.s` | Filled twisting ribbon and wireframe tumbling ring (triangle strips). |
 | `icosa.s` | Perspective icosahedron with near-plane clipping. |
 | `teapot.s` | Wireframe Utah teapot mesh. |
+| `spaceship.s` | Optional imported OBJ spaceship: wireframe or depth-sorted, flat-shaded filled 3D (`make run-spaceship`, `make run-spaceship-filled`; import with `tools/obj_to_asm.py --prefix ship --normals` first, see `docs/obj-converter.md`). |
 | `cube.s` | Filled, tumbling cube drawn into a double-buffered 64x64 sprite over a 320x240 display (`make run-cube`). |
 | `sphere.s` | Filled red/white checkerboard sphere (26 vertices, 48 triangles) bouncing in a sprite over a tiled background (`make run-sphere`; the background is made by `gen_background.py`). |
 
@@ -161,12 +165,14 @@ before redistributing it.
 
 ```
 export PATH=~/cc65/bin:$PATH
-make                    # all demos → build/*.PRG
+make                    # bundled demos → build/*.PRG (optional spaceship needs an imported OBJ)
 make run-cube | run-sphere | run-minimal | run-sprites | run-minimal-c | run-sprites-c | run-icosa-c | run | run-strips | run-icosa | run-teapot
 make bench | bench-strips | bench-ring | bench-icosa | bench-teapot
 make profile-xform | profile-mesh | profile-erase   # cycle-exact profiles over the emulator's MCP server
 python3 tests/profile_sprites.py [--save NAME] [--compare NAME]   # cube/sphere frames, per stage
 make gif | gif-sprites | gif-strips | gif-icosa | gif-teapot | gif-sphere
+make run-spaceship | run-spaceship-filled    # after OBJ import; six-second runs
+make gif-spaceship | gif-spaceship-filled    # normal-speed, playback-retimed GIFs
 make test               # all suites; make test TESTS=clip for a filter
 make clean
 ```

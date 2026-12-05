@@ -1,14 +1,15 @@
-; Test helpers, built to build/helpers.bin and loaded at $9000 by the tests
+; Test helpers, built to build/helpers.bin and loaded at $9400 by the tests
 ; (not part of the demos). The emulator's testbench can't stream VRAM (its
 ; memory reads don't advance VERA's address), so these read VRAM through DATA0
 ; for it. VERA ADDR0 must be set to the start address, with increment 1, before
 ; calling either.
 .setcpu "65C02"
-COUNT = $8F00                   ; scan result (16-bit)
-PAGES = $8F02                   ; copy, hash: pages to copy to $5000 / to hash
-HASH  = $8F04                   ; hash result: 16-bit rotating hash, then 16-bit byte sum
+; Below the C software stack's reserved $9700-$9EFF area.
+COUNT = $9300                   ; scan result (16-bit)
+PAGES = $9302                   ; copy, hash: pages to copy to $5000 / to hash
+HASH  = $9304                   ; hash result: 16-bit rotating hash, then 16-bit byte sum
 
-.org $9000
+.org $9400
 ; scan: COUNT = the number of non-zero bytes in one 38400-byte buffer
 scan:   ldx #150                ; 150 pages
         ldy #0
@@ -25,7 +26,7 @@ scan:   ldx #150                ; 150 pages
         bne @loop
         rts
 
-.res $9040 - *
+.res $9440 - *
 ; copy: copy PAGES pages of VRAM to $5000
 copy:   ldx PAGES
         ldy #0
@@ -40,7 +41,7 @@ copy:   ldx PAGES
         bne @loop
         rts
 
-.res $9080 - *
+.res $9480 - *
 ; hash: HASH = a 16-bit hash (rotate left, xor the byte) and HASH+2 = the 16-bit sum
 ; of the bytes, over PAGES pages of VRAM. Compares VRAM contents without reading
 ; every byte over the testbench's RPC.

@@ -37,13 +37,13 @@ LV_SLOTS = (VSLOTS, VSLOTS + 1)          # draw_line's (and clip_line's output) 
 SIN = [round(127 * math.sin(2 * math.pi * a / 256)) for a in range(256)]
 RECORD_FIELDS = ['inc0', 'al', 'am', 'ah', 'sl', 'sh', 'el', 'eh', 'col']
 
-SCAN, COPY = 0x9000, 0x9040              # tests/helpers.s (built to build/helpers.bin)
-COUNT, PAGES = 0x8F00, 0x8F02
+SCAN, COPY = 0x9400, 0x9440              # below the C stack at $9700; tests/helpers.s
+COUNT, PAGES = 0x9300, 0x9302
 # Test scratch RAM: banked RAM $A000-$BFFF (bank 1, which no test program uses), so program images can grow
-# up to the helpers at $8F00 without colliding with test data. Read-back buffers and test tables go here.
+# up to the helper variables at $9300 without colliding with test data.
 SCRATCH, SCRATCH_END = 0xA000, 0xC000
 COPYBUF, CHUNK_ROWS = SCRATCH, 48             # read_rows copies 48 rows (30 pages) at a time
-HASH_FN, HASH = 0x9080, 0x8F04            # VRAM hash helper and its result (tests/helpers.s)
+HASH_FN, HASH = 0x9480, 0x9304            # VRAM hash helper and its result (tests/helpers.s)
 
 
 def program_end(prg):
@@ -75,8 +75,9 @@ class Machine:
         data = open(prg, 'rb').read()
         load = data[0] | data[1] << 8
         end = program_end(prg)
-        if end >= 0x8F00:
-            raise RuntimeError(f'{os.path.basename(prg)} reaches ${end:04X}: it would overwrite the test helpers at $8F00')
+        if end >= COUNT:
+            raise RuntimeError(f'{os.path.basename(prg)} reaches ${end:04X}: '
+                               f'it would overwrite the test helpers at ${COUNT:04X}')
         for i, b in enumerate(data[2:]):
             self.e.setMemory(load + i, b)
         for i, b in enumerate(open(os.path.join(BUILD, 'helpers.bin'), 'rb').read()):
@@ -300,6 +301,56 @@ def triangle_pixels(xs, ys):
         pos['x2'] = (vx[2] << 16) | 0x8000
         rows(vy[1] - vy[2])
     return pixels
+
+
+def clipped_triangle(xs, ys, width=W, height=H):
+    """Rounded Sutherland-Hodgman polygon; intersections start at the outside end."""
+    if not front_facing(xs, ys):
+        return []
+    poly = list(zip(xs, ys))
+    for axis, bound, upper in ((0, 0, False), (0, width, True),
+                               (1, 0, False), (1, height, True)):
+        out = []
+        if not poly:
+            break
+        prev = poly[-1]
+        for cur in poly:
+            po = prev[axis] > bound if upper else prev[axis] < bound
+            co = cur[axis] > bound if upper else cur[axis] < bound
+            if po != co:
+                p, q = (prev, cur) if po else (cur, prev)
+                du, n = abs(q[axis] - p[axis]), abs(bound - p[axis])
+                dv = q[1 - axis] - p[1 - axis]
+                delta = (abs(dv) * n + du // 2) // du
+                v = p[1 - axis] + (-delta if dv < 0 else delta)
+                out.append((bound, v) if axis == 0 else (v, bound))
+            if not co:
+                out.append(cur)
+            prev = cur
+        poly = out
+    return poly
+
+
+def clipped_triangle_pixels(xs, ys, width=W, height=H):
+    poly = clipped_triangle(xs, ys, width, height)
+    pixels = set()
+    for i in range(1, len(poly) - 1):
+        tri = (poly[0], poly[i], poly[i + 1])
+        pixels |= triangle_pixels([p[0] for p in tri], [p[1] for p in tri]) or set()
+    return pixels
+
+
+def pixel_hash(pixels, color, nbytes=38400, stride=160):
+    """The VRAM hash helper's rotate/XOR and sum for a modeled 4bpp bitmap."""
+    data = bytearray(nbytes)
+    for x, y in pixels:
+        data[y * stride + x // 2] |= color << (4 if x % 2 == 0 else 0)
+    h = total = 0
+    for b in data:
+        h ^= b
+        h = ((h << 1) | (h >> 15)) & 0xFFFF
+        total = (total + b) & 0xFFFF
+    return h, total
 
 
 def edge_distance(pixel, xs, ys):

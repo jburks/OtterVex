@@ -74,10 +74,10 @@ void __fastcall__ vex_line(int x0, unsigned char y0, int x1, unsigned char y1,
 
 /* Counter-clockwise on screen is front-facing; others draw nothing. */
 
-/* Filled. All three vertices must be on the screen. */
-void __fastcall__ vex_triangle(unsigned char x0, unsigned char y0,
-                               unsigned char x1, unsigned char y1,
-                               unsigned char x2, unsigned char y2,
+/* Filled, clipped to the target; coordinates within +/-16383. */
+void __fastcall__ vex_triangle(int x0, int y0,
+                               int x1, int y1,
+                               int x2, int y2,
                                unsigned char color);
 
 /* Outline, clipped; vertices within +/-1023. */
@@ -128,7 +128,7 @@ void __fastcall__ vex_vertex3(unsigned char i, int x, int y, int z);
  * so a strip whose first triangle is counter-clockwise on screen is front-facing
  * throughout. n vertices, at least 3. */
 
-/* Filled; each drawn triangle's vertices must be on the screen. */
+/* Filled, clipped to the target; coordinates within +/-16383. */
 void __fastcall__ vex_strip(unsigned char n, unsigned char color);
 /* Wireframe of the front-facing triangles, each edge once, clipped (+/-1023). */
 void __fastcall__ vex_strip_wire(unsigned char n, unsigned char color);

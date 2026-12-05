@@ -91,8 +91,11 @@ vex_math_scr_h0 = vex_mult_begin::sh0 + 1
 vex_math_scr_m1 = vex_mult_begin::sm1 + 1
 vex_math_scr_h1 = vex_mult_begin::sh1 + 1
 
-; muldiv: vex_dd1:vex_dd0 = round(cdv * cn / cdu), for 0 <= cn <= cdu < 32768 and
-; 0 <= cdv < 32768 (so the quotient is at most cdv). The product comes from the
+; muldiv: vex_dd1:vex_dd0 = round(cdv * cn / cdu), with positive cdu and nonnegative
+; cn/cdv, all <32768. The rounded dividend's high word must be <cdu (the quotient
+; fits 16 bits); cn <= cdu guarantees this for clipping. Wide triangle slopes
+; use cn=256, with the one overflowing quotient handled by the caller.
+; The product comes from the
 ; FX multiplier (requires vex_mult_begin); the division is a restoring division of
 ; the 32-bit dividend by the 16-bit cdu.
 .proc vex_muldiv

@@ -130,7 +130,7 @@ Positions are 16-bit signed. A point is **on screen** if
 | `vex_draw_line` | Both ends must be on screen. |
 | `vex_clip_line` and everything built on it | Clipped exactly to the window (Cohen-Sutherland with exact crossing points). Coordinates within +/-16,383. |
 | `vex_draw_shape` | Clipped; shapes entirely off screen are skipped quickly. |
-| `vex_draw_triangle`, `vex_draw_strip` (filled) | **All vertices must be on screen.** There is no filled-triangle clipping. |
+| `vex_draw_triangle`, `vex_draw_strip` (filled) | Clipped to the target; vertices within +/-16,383. Integer intersections can slightly alter edge pixels. |
 | `vex_draw_triangle_wire`, `vex_draw_strip_wire` | Clipped. Vertices within +/-1,023. |
 | 3D routines | Clipped at the near plane, then to the window. |
 

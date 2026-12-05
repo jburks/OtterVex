@@ -11,7 +11,7 @@ first two swapped on odd triangles, and back-face culling applies.
 """
 import random
 
-from common import Machine, Result, W, H, clip, front_facing, line_record, triangle_pixels
+from common import Machine, Result, W, H, clip, clipped_triangle_pixels, front_facing, line_record, pixel_hash
 
 
 def strip_triangles(pts):
@@ -100,7 +100,9 @@ def run_strips():
                 res.fail((label, n), [f'{edges} edges drawn, want {want}'])
 
     # Filled strips: exact pixels and erasing.
-    filled = [band(10, 20, 160, 60, 18), swap_pairs(band(10, 20, 160, 60, 18))]
+    filled = [band(10, 20, 160, 60, 18), swap_pairs(band(10, 20, 160, 60, 18)),
+              band(-50, -30, W + 100, H + 60, 10),
+              swap_pairs(band(-50, -30, W + 100, H + 60, 10))]
     while len(filled) < 14:
         x0, y0 = random.randrange(0, W - 70), random.randrange(0, H - 70)
         filled.append([(x0 + random.randrange(70), y0 + random.randrange(70))
@@ -116,14 +118,17 @@ def run_strips():
         mc.call('vex_end_frame')
         want = set()
         for xs, ys in strip_triangles(pts):
-            want |= triangle_pixels(xs, ys) or set()
-        xs = [p[0] for p in pts]
-        ys = [p[1] for p in pts]
-        pixel = mc.read_rows(min(ys), max(ys) - min(ys) + 1)
-        got = {(x, y) for y in range(min(ys), max(ys) + 1)
-               for x in range(min(xs) & ~1, max(xs) + 2) if pixel(x, y)}
-        if got != want:
-            errs.append(f'{len(got ^ want)} pixels differ from the per-triangle model')
+            want |= clipped_triangle_pixels(xs, ys)
+        if all(0 <= x < W and 0 <= y < H for x, y in pts):
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            pixel = mc.read_rows(min(ys), max(ys) - min(ys) + 1)
+            got = {(x, y) for y in range(min(ys), max(ys) + 1)
+                   for x in range(min(xs) & ~1, max(xs) + 2) if pixel(x, y)}
+            if got != want:
+                errs.append(f'{len(got ^ want)} pixels differ from the per-triangle model')
+        elif mc.vram_hash(mc.buffer_base(), 150) != pixel_hash(want, 6):
+            errs.append('clipped strip hash differs from the per-triangle model')
         if mc.nonzero_in_buffer() != len({(x // 2, y) for x, y in want}):
             errs.append('pixels written outside the strip')
         if errs:
@@ -163,7 +168,7 @@ def run_strips():
 def run_indexed():
     """draw_strips_indexed: strips whose vertices are slot numbers draw exactly what draw_strip
     draws when each strip is gathered into the strip arrays first: random vertex pools (some
-    vertices off the target, so those triangles are refused), random strips of 0 to 7 vertices
+    vertices off the target, so those triangles are clipped), random strips of 0 to 7 vertices
     in random colours, both buffers; compared by VRAM hash and triangle-record count."""
     from common import SCRATCH
     mc = Machine()

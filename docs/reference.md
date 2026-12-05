@@ -175,10 +175,20 @@ alone. If you write negative or large values you must also write the high bytes.
 
 ### `vex_draw_triangle`
 
-Fills the triangle with the VERA FX polygon filler (each edge's slope is an exact
-quotient computed with the VERA multiplier and a reciprocal table, not a division). **All three vertices must be
-on screen** (inside the target's window, which is at most 256 pixels each way, so x and y are one byte). Pixels are filled when
-their centre is inside the triangle (left edge in, right edge out).
+Fills the triangle with the VERA FX polygon filler. Coordinates must be within
+**+/-16,383**. Entirely on-target triangles use the fast filler directly; off-target
+triangles are clipped on the CPU against `[0,width] x [0,height]` and the resulting
+polygon (at most seven vertices) is filled as a fan of at most five triangles.
+The boundaries are the target's width and height, not its last pixel coordinates,
+so the last column and row remain drawable, including a 256-pixel-wide target.
+
+Intersections are rounded to integer coordinates using the same multiply/divide
+helper as line clipping. This can move an edge slightly relative to the original
+triangle; the fan uses the existing pixel-center, left-in/right-out fill rule.
+Clockwise and zero-area inputs draw nothing. The input vertex arrays are preserved.
+Each nondegenerate fan triangle consumes an erase record; the normal 32-record
+overflow fallback still applies. Automatic erase tracks the clipped bounds.
+Sprite targets use the same clipping but keep no erase records.
 
 ### `vex_draw_triangle_wire`
 
@@ -201,8 +211,8 @@ write the high bytes whenever a coordinate is negative or above 255.
 
 ### `vex_draw_strip`
 
-Fills the strip's triangles. Each drawn triangle must have all vertices on
-screen, and the usual back-face rule applies per triangle.
+Fills the strip's triangles, clipping each to the target as for `vex_draw_triangle`.
+Coordinates must be within +/-16,383; the usual back-face rule applies per triangle.
 
 ### `vex_draw_strips_indexed`
 
@@ -217,9 +227,8 @@ each strip into the strip arrays first.
 | `vex_istrip_index` (pointer) | the slot numbers of all the strips' vertices, one strip after another; at most 256 entries in all |
 | `vex_istrip_colors` (pointer) | a table of each strip's colour |
 
-Triangles, the odd-triangle swap and back-face culling are those of `vex_draw_strip`, and
-each triangle must be on the target: one with a vertex off the target (slot high bytes
-nonzero, or beyond the window) is not drawn. The tables may be in banked RAM (see
+Triangles, clipping, the odd-triangle swap and back-face culling are those of
+`vex_draw_strip`; coordinates must be within +/-16,383. The tables may be in banked RAM (see
 [Memory](#memory)); the routine patches their addresses into itself. The cube and sphere
 demos draw all their faces with one call.
 
@@ -354,9 +363,9 @@ The slots keep their values until something else uses them: the filled `vex_draw
 project its vertex pool once and then gather each face from the slots into the strip arrays
 (see `demos/asm/sphere.s`). Line drawing does use slots (`vex_draw_shape`, the strip and mesh
 wireframes, `vex_draw_line` and `vex_draw_triangle_wire` use slots `0..n-1` or the reserved
-slots), so project again after drawing lines. Filled triangles are not clipped: check
-`vex_vfront` and `vex_von` (or know your geometry is in front and on the target) before
-filling.
+slots), so project again after drawing lines. Filled triangles are clipped to the target,
+but not in camera space: check `vex_vfront` and keep depths below `VEX_PROJ_SIZE`
+before filling. Near-plane clipping of filled 3D faces is not provided yet.
 
 ## Low-level line routines
 
@@ -399,7 +408,7 @@ Public, and used by the library; handy in your own transforms.
 | `vex_smul7` | `A = (A * Y) >> 7`, signed: scale by a factor where 127 = 1.0. |
 | `vex_shr6` | `A:X = vex_phi:vex_plo >> 6`, signed (needs `|vex_phi:vex_plo| < $4000`). |
 | `vex_sext` | Sign-extends A into A (low), X (high). |
-| `vex_muldiv` | `vex_dd1:vex_dd0 = round(vex_cdv * vex_cn / vex_cdu)` using the FX multiplier. Needs `vex_mult_begin`. |
+| `vex_muldiv` | `vex_dd1:vex_dd0 = round(vex_cdv * vex_cn / vex_cdu)` using the FX multiplier. Needs `vex_mult_begin`; nonnegative operands below 32768, positive divisor, and a quotient fitting 16 bits. |
 
 ## Tables
 
@@ -424,19 +433,23 @@ buffers together):
 |---|---|---|
 | `line` | 8.1 KB (5.1 KB of it line records) | `vex_draw_line`, shapes, wireframes, clipping |
 | `project` | 2.9 KB (2.5 KB projection tables) | `vex_project`, `vex_project_verts`, all 3D drawing |
-| `triangle` | 2.6 KB | filled triangles and strips |
+| `triangle` | 2.8 KB | filled triangles and strips |
+| `tri_clip` | 0.6 KB | filled triangles and strips (off-target polygon clipping) |
+| `clip_edge` | 0.2 KB | rounded intersections for line and filled-triangle clipping |
+| `clip` | 0.3 KB | clipped lines |
 | `transform` | 1.7 KB | `vex_transform`, `vex_xf_rotate` |
 | `stripdata` | 1.7 KB (the strip and mesh vertex arrays) | strips, meshes, transform, projection |
 | `vertex` | 1.5 KB (vertex slots) | every drawing routine |
 | `plot` | 1.4 KB | lines and filled triangles |
 | `math` | 1.3 KB (multiply tables) | most drawing routines |
 | `mesh` | 0.9 KB | `vex_draw_mesh_wire` |
-| `shape`, `near`, `clip`, `buffer`, `strip` | 0.4-0.6 KB each | shapes; 3D wireframes; clipped lines; `vex_begin_frame`/`vex_end_frame`; filled strips |
+| `shape`, `near`, `buffer`, `strip` | 0.4-0.6 KB each | shapes; 3D wireframes; `vex_begin_frame`/`vex_end_frame`; filled strips |
 | `sine`, `strip_wire`, `strip3d`, `triangle_wire` | 0.1-0.3 KB each | `vex_sintab`; the wireframe strip and triangle routines |
 
-For example, the minimal demo (lines, triangles, a shape) uses `$2610-$5898` for code and
-data together with the library; the sprite sphere (filled strips in 3D, no lines) uses
-`$2235-$6DD7`. C programs link the wrappers in the same way, one group per object. The
+All engine objects together occupy about 28.5 KiB before linker padding; programs
+link only the subset they use. For example, after clipping was added the minimal
+demo (lines, triangles, a shape) ends at `$5CE8` in main RAM.
+C programs link the wrappers in the same way, one group per object. The
 library's zero page is 70 bytes (segment `EXTZP`, `$A9-$EE` with
 `lib/cx16-ottervex-asm.cfg` or `cx16-asm.cfg`). The hot arrays and tables are
 page-aligned when the linker configuration aligns `RODATA`, `DATA` and `BSS` (the

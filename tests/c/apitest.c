@@ -70,6 +70,8 @@ static void draw(void)
         vex_triangle(90, 20, 20, 110, 160, 100, 0x99);
         vex_triangle(30, 130, 30, 230, 150, 200, 0xAA);
         vex_triangle(100, 140, 170, 140, 140, 190, 0xCC);   /* clockwise: nothing */
+        vex_triangle(-50, -20, 30, 280, 300, 40, 0x55);
+        vex_triangle(300, 40, 30, 280, -50, -20, 0xEE);   /* reversed: nothing */
         break;
     case 2:                                     /* wireframe triangles */
         vex_triangle_wire(90, 20, 20, 110, 160, 100, 0x99);

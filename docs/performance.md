@@ -1,9 +1,11 @@
 # Performance
 
-All numbers are from the emulator, in 65C02 cycles per frame of *work* (the
+Work figures are from the emulator, in 65C02 cycles per frame of *work* (the
 KERNAL's VSYNC interrupt costs about 3,200 cycles more per VSYNC). A 30 fps frame
-has a budget of about 267,000 cycles; a 60 fps frame about 134,000. Real hardware
-has not been tested.
+has a budget of about 267,000 cycles; a 60 fps frame about 134,000. The
+previously existing demos have also run on hardware and closely match the emulator by visual inspection; pixel-exact
+agreement and hardware cycle timings have not been measured. The new filled-triangle
+clipping path and spaceship demos have not yet been exercised on hardware.
 
 ## What the demos achieve
 
@@ -14,12 +16,21 @@ has not been tested.
 | `strips.s` (ring only) | wireframe ring | ~106,000 | 60 fps |
 | `icosa.s` | perspective icosahedron crossing the near plane | ~66,000 (with `ERASE_AUTO`; ~80,000 with the full clear) | ~60 fps |
 | `teapot.s` | 129 vertices, 218 faces, 347 edges | ~260,000 (with `ERASE_RECT`; ~284,000 with the full clear) | ~29.6 fps (299 frames in 601 VSYNCs; 30 fps needs about 260,000 every frame) |
+| `spaceship.s` | 162 vertices, 242 faces, 389 wireframe edges | Not cycle-profiled | 19.84 fps (120 frames / 360 VSYNCs) |
+| `spaceship.s` (`FILLED`) | Same mesh, centroid-depth sorting, rotated-normal gray shading, full clear | Not cycle-profiled | 9.98 fps (61 frames / 364 VSYNCs) |
 | `cube.s` | filled cube, 6 strips, in a 64x64 sprite | ~42,000 (was ~52,000) | 60 fps |
 | `sphere.s` | filled checker sphere, radius 28, 26 vertices, 48 triangles, in a 64x64 sprite | ~113,000 (~108,000 at radius 24; was ~160,000) | 60 fps (was ~30) |
 
 Use these as rough scale for your own scenes. (Before `vex_transform` and the faster
 vertex projection the icosahedron took ~94,500 and the teapot ~446,000 cycles, 15 fps:
 the teapot's vertex rotation alone was ~145,000 of that.)
+
+The optional imported spaceship demos run for about six seconds; see
+[OBJ conversion](obj-converter.md) for import, run, benchmark and GIF commands.
+Their rates above are measured presentations, using the VGA rate 59.5238095 Hz,
+not the GIF's encoded picture count. `tools/retime_gif.py` corrects both recordings
+to real emulated time (5.95 s wireframe, 5.91 s filled). The filled demo is a
+painter's-order example, not a general hidden-surface or near-plane-clipping API.
 
 **Layout.** A read indexed by X or Y costs a cycle more when it crosses a page. The library
 keeps its vertex arrays, line records and lookup tables a page each and page-aligned, which
@@ -75,14 +86,33 @@ bit-exact against its model in `tests/test_transform.py`.
   switch at run time. (`make profile-erase` times them.)
 - **Make shapes' bounding radius tight.** Shapes entirely off screen cost almost
   nothing; shapes entirely on screen skip per-vertex clipping tests.
-- **Fill only on-screen triangles.** Filled triangles are not clipped; clip them
-  yourself or use wireframe.
+- **Prefer on-target triangles when speed matters.** They retain the direct fill
+  path. Off-target filled triangles pay for CPU rectangle clipping and up to five
+  fan triangles (and erase records). Intersection coordinates are rounded to integers.
 - **3D is the expensive part.** Transform whole vertex lists with `vex_transform`
   (about 376 cycles a vertex, against ~1,150 for software rotation), not vertex by
   vertex in your own code. Fewer, larger faces are cheaper, and objects should be
   convex or near-convex because only back-face culling is done.
 - **Frame skipping is free to use.** `elapsed` tells `animate` how many VSYNCs a
   frame took, so a slow scene runs at lower rate rather than slow motion.
+
+## Filled-triangle clipping
+
+Cycle-exact samples on the default 180x240 screen, with interrupts disabled
+(2026-12-04). The clipping/dispatch overhead is measured against directly filling
+the same rounded polygon's fan; the total also includes filling and erase-record setup.
+These are examples, not worst-case bounds.
+
+| Triangle | Polygon vertices | Total draw cycles | Clipping/dispatch overhead |
+|---|---:|---:|---:|
+| On-target `(60,10), (20,60), (100,60)` | 3 | 14,044 | 117 (target checks only) |
+| One edge `(-50,20), (40,180), (120,30)` | 4 | 81,641 | 7,933 |
+| Seven-vertex result `(302,-89), (23,53), (-35,382)` | 7 | 227,951 | 18,134 |
+| Covers window `(-1000,-1000), (90,1000), (1000,-1000)` | 4 | 234,054 | 16,517 |
+| Entirely left `(-20,0), (-20,240), (-10,40)` | 0 | 1,026 | 1,026 |
+
+Clipping also introduces extra fan-triangle setup compared with filling one triangle.
+No camera-space clipping or depth sorting is included.
 
 ## Measuring your own program
 

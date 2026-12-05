@@ -24,7 +24,7 @@ TAB_INCS   = $(patsubst %,$(BUILD)/tab_%.inc,mul sine sin16 proj line rows treci
 LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/tables_const.inc $(TAB_INCS)
 # The library's modules: lib/src/<module>.s, each assembled to its own object, so that the
 # linker takes from build/ottervex.lib only the modules a program uses (lib/src/vex.inc).
-LIB_MODULES = core vertex stripdata math target clear buffer line plot clip triangle triangle_wire \
+LIB_MODULES = core vertex stripdata math target clear buffer line plot clip clip_edge triangle tri_clip triangle_wire \
               strip strip_wire strip3d project near mesh transform shape video sine rows
 LIBFILE    = $(BUILD)/ottervex.lib
 DEMO_DEPS  = $(LIBFILE) $(wildcard $(LIB)/inc/*.inc) $(DEMOS)/asm/system.inc
@@ -34,6 +34,7 @@ ICOSA_SRC  = $(DEMOS)/asm/icosa.s $(DEMO_DEPS)
 MINIMAL_SRC = $(DEMOS)/asm/minimal.s $(DEMO_DEPS)
 SPRITES_SRC = $(DEMOS)/asm/sprites.s $(DEMO_DEPS)
 TEAPOT_SRC = $(DEMOS)/asm/teapot.s $(BUILD)/teapot.inc $(DEMO_DEPS)
+SPACESHIP_SRC = $(DEMOS)/asm/spaceship.s $(BUILD)/spaceship.inc $(DEMO_DEPS)
 
 # Every program also gets a listing (.lst), VICE-format labels (.sym, including
 # local labels), a linker map (.map) and cc65 debug info (.dbg: source lines,
@@ -235,6 +236,29 @@ $(BUILD)/TEAPOTBENCH.PRG: $(TEAPOT_SRC) | $(BUILD)
 $(BUILD)/TEAPOTGIF.PRG: $(TEAPOT_SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/teapot.s $(LIBFILE)
 
+# Optional external OBJ model: import it explicitly so ordinary builds need no local asset.
+$(BUILD)/spaceship.inc:
+	@echo 'Import the model first: python3 tools/obj_to_asm.py path/to/model.obj $@ --prefix ship' >&2
+	@exit 1
+
+$(BUILD)/SPACESHIP.PRG: $(SPACESHIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=360 -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
+
+$(BUILD)/SPACESHIPBENCH.PRG: $(SPACESHIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
+
+$(BUILD)/SPACESHIPGIF.PRG: $(SPACESHIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=360 --asm-define GIFREC -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
+
+$(BUILD)/SPACESHIPFILLED.PRG: $(SPACESHIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define FILLED --asm-define AUTOEXIT=360 -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
+
+$(BUILD)/SPACESHIPFILLEDBENCH.PRG: $(SPACESHIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define FILLED --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
+
+$(BUILD)/SPACESHIPFILLEDGIF.PRG: $(SPACESHIP_SRC) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define FILLED --asm-define AUTOEXIT=360 --asm-define GIFREC -o $@ $(DEMOS)/asm/spaceship.s $(LIBFILE)
+
 # The teapot's strips, tessellated from the original Bezier patches (2 x 2 per
 # patch: 129 vertices, 218 faces, 347 edges; 3 x 3 would need more vertex slots)
 $(BUILD)/teapot.inc: $(DEMOS)/asm/gen_teapot.py $(DEMOS)/asm/assets/teapot_bezier | $(BUILD)
@@ -270,6 +294,11 @@ endef
 $(BUILD)/CUBE.PRG: $(DEMOS)/asm/cube.s $(VEX256) $(SPRITE_CFG) $(wildcard $(LIB)/inc/*.inc) | $(BUILD)
 	$(call sprite_demo,cube)
 
+# A 256-wide drawing harness with screen frame/erase routines as well as the cube's filler.
+$(BUILD)/VEX256TEST.PRG: $(BUILD)/CUBE.PRG $(VEX256) $(SPRITE_CFG)
+	$(LD65) -C $(SPRITE_CFG) --force-import vex_begin_frame -Ln $(basename $@).sym \
+	    -m $(basename $@).map -o $@ $(BUILD)/CUBE.o $(VEX256)
+
 $(BUILD)/SPHERE.PRG: $(DEMOS)/asm/sphere.s $(BUILD)/background.inc $(VEX256) $(SPRITE_CFG) $(wildcard $(LIB)/inc/*.inc) | $(BUILD)
 	$(call sprite_demo,sphere)
 
@@ -297,7 +326,7 @@ $(TAB_INCS): $(BUILD)/tables_const.inc ;
 $(BUILD)/demo_tables.inc: $(DEMOS)/asm/gen_demo_tables.py | $(BUILD)
 	$(PYTHON) $< $@
 
-# Test helper routines (VRAM read-back), loaded at $9000 by the tests
+# Test helper routines (VRAM read-back), loaded at $9400 by the tests
 $(BUILD)/helpers.bin: tests/helpers.s | $(BUILD)
 	$(CA65) -o $(BUILD)/helpers.o $<
 	$(LD65) -t none -o $@ $(BUILD)/helpers.o
@@ -333,6 +362,12 @@ run-icosa: $(BUILD)/ICOSA.PRG
 run-teapot: $(BUILD)/TEAPOT.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run
 
+run-spaceship: $(BUILD)/SPACESHIP.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
+run-spaceship-filled: $(BUILD)/SPACESHIPFILLED.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run
+
 bench: $(BUILD)/BENCH.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
 
@@ -349,6 +384,12 @@ bench-icosa: $(BUILD)/ICOSABENCH.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
 
 bench-teapot: $(BUILD)/TEAPOTBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+bench-spaceship: $(BUILD)/SPACESHIPBENCH.PRG
+	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
+
+bench-spaceship-filled: $(BUILD)/SPACESHIPFILLEDBENCH.PRG
 	$(X16EMU) $(EMUFLAGS) -prg $< -run -echo
 
 # Recordings go to build/<demo>.gif (vecdemo, strips, sprites, icosa, teapot, sphere). They run at
@@ -377,6 +418,12 @@ gif-sphere: $(BUILD)/SPHERE.PRG
 gif-teapot: $(BUILD)/TEAPOTGIF.PRG
 	$(call record_gif,$<,$(BUILD)/teapot.gif)
 
+gif-spaceship: $(BUILD)/SPACESHIPGIF.PRG
+	$(call record_gif,$<,$(BUILD)/spaceship.gif)
+
+gif-spaceship-filled: $(BUILD)/SPACESHIPFILLEDGIF.PRG
+	$(call record_gif,$<,$(BUILD)/spaceship-filled.gif)
+
 # record_gif program, gif-file
 define record_gif
 	rm -f $(2) $(basename $(2))-raw.gif
@@ -390,11 +437,11 @@ endef
 
 # Runs the test suite in the emulator's testbench mode (headless). TESTS selects
 # suites by name, e.g. "make test TESTS=clip" or "make test TESTS='shapes wire'".
-test: $(BUILD)/VECDEMO.PRG $(BUILD)/VECTEST.PRG $(BUILD)/CUBE.PRG $(BUILD)/SPHERE.PRG $(BUILD)/helpers.bin $(BUILD)/LINESCTEST.PRG $(BUILD)/LINESCRUN.PRG $(BUILD)/CAPITEST.PRG $(CDEMO_TESTS)
+test: $(BUILD)/VECDEMO.PRG $(BUILD)/VECTEST.PRG $(BUILD)/CUBE.PRG $(BUILD)/VEX256TEST.PRG $(BUILD)/SPHERE.PRG $(BUILD)/helpers.bin $(BUILD)/LINESCTEST.PRG $(BUILD)/LINESCRUN.PRG $(BUILD)/CAPITEST.PRG $(CDEMO_TESTS)
 	cd tests && $(PYTHON) run_tests.py $(TESTS)
 
 clean:
 	rm -rf $(BUILD) tests/__pycache__
 
 .PHONY: all run-cube run-sphere run-minimal-c run-sprites-c run-icosa-c bench-minimal-c bench-sprites-c bench-icosa-c run-lines-c run-minimal run-sprites run run-strips run-icosa run-teapot bench bench-redraw bench-strips bench-ring \
-        bench-icosa bench-teapot profile-xform profile-mesh profile-erase profile-sprites gif gif-sprites gif-strips gif-icosa gif-teapot gif-sphere test clean FORCE
+        bench-icosa bench-teapot run-spaceship bench-spaceship gif-spaceship run-spaceship-filled bench-spaceship-filled gif-spaceship-filled profile-xform profile-mesh profile-erase profile-sprites gif gif-sprites gif-strips gif-icosa gif-teapot gif-sphere test clean FORCE

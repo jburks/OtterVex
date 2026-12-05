@@ -136,6 +136,8 @@ class Ref:
             self.triangle([(90, 20), (20, 110), (160, 100)], 0x99)
             self.triangle([(30, 130), (30, 230), (150, 200)], 0xAA)
             self.triangle([(100, 140), (170, 140), (140, 190)], 0xCC)
+            self.triangle([(-50, -20), (30, 280), (300, 40)], 0x55)
+            self.triangle([(300, 40), (30, 280), (-50, -20)], 0xEE)
         elif n == 2:
             self.triangle([(90, 20), (20, 110), (160, 100)], 0x99, True)
             self.triangle([(-50, 120), (90, 300), (250, 100)], 0xAA, True)

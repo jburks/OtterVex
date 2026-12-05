@@ -18,7 +18,7 @@ screen build in the same program:
 import random
 
 import common
-from common import COPY, COUNT, PAGES, SCAN, Machine, Result, triangle_pixels
+from common import COPY, COUNT, PAGES, SCAN, Machine, Result, clipped_triangle_pixels, triangle_pixels
 
 DST = common.SCRATCH               # read-back buffer (32 pages: all of the banked-RAM scratch)
 SCRATCH_ADDR = 0x13600             # the library's multiplier scratch (4 bytes)
@@ -271,6 +271,18 @@ def run():
                 begin()
                 env.triangle(xs, ys, 0x99, wire=True)
                 check(('wire triangle', xs, ys), want)
+
+            for xs, ys in [((-100, n // 2, n + 100), (-100, n + 100, -100)),
+                           ((-10, 8, n + 20), (4, n + 10, 2)),
+                           ((n - 1, n - 1, n + 1), (0, n, n)),
+                           ((-10, -20, -30), (0, n, n // 2))]:
+                begin()
+                tn0 = mc.g(L['vex_tri_tn'])
+                env.triangle(xs, ys, 0x55)
+                if mc.g(L['vex_tri_tn']) != tn0:
+                    res.fail((tag, 'clipped triangle'), ['sprite triangle recorded for erasing'])
+                check(('clipped triangle', xs, ys),
+                      {p: 5 for p in clipped_triangle_pixels(xs, ys, n, n)})
 
             # --- shapes ---
             def shape(cx, cy, ang, sc):

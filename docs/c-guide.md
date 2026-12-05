@@ -106,15 +106,20 @@ the [Reference](reference.md).
 | Function | Draws | Limits |
 |---|---|---|
 | `vex_line(x0, y0, x1, y1, c)` | A line. | Both ends on screen. |
-| `vex_triangle(x0, y0, x1, y1, x2, y2, c)` | A filled triangle. | All vertices on screen (bytes). |
+| `vex_triangle(x0, y0, x1, y1, x2, y2, c)` | A filled triangle. | Clipped; signed `int` coordinates within +/-16,383. |
 | `vex_triangle_wire(x0, y0, x1, y1, x2, y2, c)` | An outline, if front-facing. | Clipped; within +/-1023. |
 | `vex_shape(&shape, x, y, angle, scale, c)` | A vertex list, rotated (256 = a turn), scaled (127 = 1.0) and clipped. | Centre may be off screen. |
-| `vex_strip(n, c)` | A filled triangle strip. | Each triangle on screen. |
+| `vex_strip(n, c)` | A filled triangle strip. | Clipped; coordinates within +/-16,383. |
 | `vex_strip_wire(n, c)` | A strip as a wireframe, each edge once. | Clipped. |
 | `vex_strip3d_wire(n, c)` | A strip in camera space, with perspective. | `VEX_Z_NEAR <= z < VEX_PROJ_SIZE`, cut at the near plane. |
 | `vex_mesh_wire(&mesh, c)` | A whole indexed mesh in one pass. | See below. |
 
 ## Data: shapes, strips and meshes
+
+`vex_triangle` now takes signed `int` coordinates rather than unsigned bytes.
+Existing source calls still work, but rebuild callers against the updated header
+and library: the C calling convention has changed. Entirely on-target triangles
+retain the fast path; clipped triangles can produce up to five erase records.
 
 **Shapes** are declared with `VEX_SHAPE(vertices, path length)`; the box above has
 4 vertices and an 8-op path. The path starts with a move: `VEX_MOVE(i)` moves to
@@ -220,7 +225,7 @@ vex_sprite_set(1, image[shown], 64, x, y);  /* now show it */
 - **Zero page.** The library uses only `$A9`-`$EE` and, in the wrappers, cc65's
   scratch `ptr1` and `tmp1`. Your program's own zero page is untouched.
 - **Argument types matter.** `x` and `y` of shapes, wireframes and vertices are
-  `int`; the filled triangle's vertices and a line's `y` are `unsigned char`. A line's
+  `int`, including filled-triangle coordinates; a line's `y` is `unsigned char`. A line's
   `x` is an `int` because the screen may be wider than 255 if configured, but it
   must still be on screen.
 - **Memory.** The linker takes only the parts of the library a program calls: about

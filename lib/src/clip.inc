@@ -2,15 +2,9 @@
 
 .segment "BSS"
 ; vex_clip_line working storage
-vex_clip_cpt:        .res 8              ; the line's ends: x0, y0, x1, y1 (16-bit signed)
 vex_clip_cc0:        .res 1              ; their outcodes
 vex_clip_cc1:        .res 1
 vex_clip_cedge:      .res 1              ; edge being clipped against (an outcode bit)
-vex_clip_cpo:        .res 1              ; offsets into cpt: the end being moved (P), the
-vex_clip_cqo:        .res 1              ; other end (Q), the edge's axis (u), the other (v)
-vex_clip_cuo:        .res 1
-vex_clip_cvo:        .res 1
-vex_clip_cub:        .res 2              ; the edge's coordinate
 .segment "CODE"
 
 ; Outcode bits: which screen edges a point is beyond
@@ -115,12 +109,9 @@ accept: lda vex_clip_cpt+0               ; draw it from vex_draw_line's vertex s
         jmp vex_line_core
 .endproc
 
-; vex_clip_edge: move point P (at cpt+cpo, beyond edge cedge) along the line towards
-; Q (at cpt+cqo, not beyond it) onto the edge. With u the axis the edge is on and
-; v the other:  P.v += round(dv * n / du),  P.u = the edge,  where n = edge - P.u,
-; du = Q.u - P.u (same sign as n, and |n| <= |du|), dv = Q.v - P.v.
+; vex_clip_edge: choose the line window boundary, then intersect P -> Q with it.
 .proc vex_clip_edge
-        ldx #0                  ; u = x for the left/right edges, y for top/bottom
+        ldx #0
         lda vex_clip_cedge
         cmp #OC_TOP
         bcc :+
@@ -134,101 +125,5 @@ accept: lda vex_clip_cpt+0               ; draw it from vex_draw_line's vertex s
         sta vex_clip_cub
         lda vex_clip_edge_hi,x
         sta vex_clip_cub+1
-
-        lda vex_clip_cpo                 ; n = edge - P.u, du = Q.u - P.u, made positive
-        clc
-        adc vex_clip_cuo
-        tax
-        lda vex_clip_cqo
-        clc
-        adc vex_clip_cuo
-        tay
-        sec
-        lda vex_clip_cub
-        sbc vex_clip_cpt,x
-        sta vex_cn
-        lda vex_clip_cub+1
-        sbc vex_clip_cpt+1,x
-        sta vex_cn+1
-        sec
-        lda vex_clip_cpt,y
-        sbc vex_clip_cpt,x
-        sta vex_cdu
-        lda vex_clip_cpt+1,y
-        sbc vex_clip_cpt+1,x
-        sta vex_cdu+1
-        bpl :+
-        sec
-        lda #0
-        sbc vex_cn
-        sta vex_cn
-        lda #0
-        sbc vex_cn+1
-        sta vex_cn+1
-        sec
-        lda #0
-        sbc vex_cdu
-        sta vex_cdu
-        lda #0
-        sbc vex_cdu+1
-        sta vex_cdu+1
-
-:       lda vex_clip_cpo                 ; dv = Q.v - P.v: sign in cneg, magnitude in cdv
-        clc
-        adc vex_clip_cvo
-        tax
-        lda vex_clip_cqo
-        clc
-        adc vex_clip_cvo
-        tay
-        stz vex_clip_cneg
-        sec
-        lda vex_clip_cpt,y
-        sbc vex_clip_cpt,x
-        sta vex_cdv
-        lda vex_clip_cpt+1,y
-        sbc vex_clip_cpt+1,x
-        sta vex_cdv+1
-        bpl :+
-        dec vex_clip_cneg
-        sec
-        lda #0
-        sbc vex_cdv
-        sta vex_cdv
-        lda #0
-        sbc vex_cdv+1
-        sta vex_cdv+1
-
-:       jsr vex_muldiv              ; vex_dd0/vex_dd1 = round(|dv| * n / du)
-
-        lda vex_clip_cpo                 ; P.v += (or -=) that, P.u = the edge
-        clc
-        adc vex_clip_cvo
-        tax
-        bit vex_clip_cneg
-        bmi :+
-        clc
-        lda vex_clip_cpt,x
-        adc vex_dd0
-        sta vex_clip_cpt,x
-        lda vex_clip_cpt+1,x
-        adc vex_dd1
-        sta vex_clip_cpt+1,x
-        bra :++
-:       sec
-        lda vex_clip_cpt,x
-        sbc vex_dd0
-        sta vex_clip_cpt,x
-        lda vex_clip_cpt+1,x
-        sbc vex_dd1
-        sta vex_clip_cpt+1,x
-:       lda vex_clip_cpo
-        clc
-        adc vex_clip_cuo
-        tax
-        lda vex_clip_cub
-        sta vex_clip_cpt,x
-        lda vex_clip_cub+1
-        sta vex_clip_cpt+1,x
-        rts
+        jmp vex_clip_intersect
 .endproc

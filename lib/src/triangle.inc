@@ -28,7 +28,9 @@ vex_tri_tl_fields:  .res TRSIZE * 2 * MAXTRI
 
 ; vex_draw_triangle working storage
 vex_tri_tvx:        .res 3              ; vertices, rotated so the top vertex is first
+vex_tri_tvxh:       .res 3              ; bit 8, for a clipped vertex at x = 256
 vex_tri_tvy:        .res 3
+vex_tri_x2h:        .res 1
 vex_tri_tdq:        .res 2              ; slope division: dividend / quotient
 vex_tri_tdy:        .res 1              ;                 divisor
 vex_tri_tdneg:      .res 1
@@ -37,8 +39,7 @@ vex_tri_cnt:     .res 1              ; vex_tri_fill: rows left, scratch
 vex_tri_t:       .res 1
 .segment "CODE"
 
-; vex_tri_check: carry set if the triangle tx/ty+0, +1, +2 is on screen and front-
-; facing (counter-clockwise as seen on screen). Leaves the FX multiplier on.
+; vex_tri_check: carry set if every input vertex is on the target.
 .proc vex_tri_check
         ldx #2                  ; all vertices on screen?
 :       lda vex_txh,x
@@ -52,12 +53,13 @@ vex_tri_t:       .res 1
         bcc reject
         dex
         bpl :-
-        jmp vex_tri_front
+        sec
+        rts
 reject: clc
         rts
 .endproc
 
-; vex_tri_front: carry set if the triangle tx/ty+0, +1, +2 (16-bit, within +/-1023)
+; vex_tri_front: carry set if the triangle tx/ty+0, +1, +2 (16-bit, within +/-16383)
 ; is front-facing: area = (x1-x0)(y2-y0) - (x2-x0)(y1-y0), computed with the FX
 ; multiplier, is negative for a counter-clockwise triangle on screen (y grows
 ; downwards). Leaves the FX multiplier on.
@@ -104,8 +106,8 @@ reject: clc
         rts
 .endproc
 
-; vex_draw_triangle: fill the triangle tx/ty+0, +1, +2 in tcolor. The vertices must
-; be on screen (SCREEN_W < 256, so x is one byte). As in OpenGL, the front face
+; vex_draw_triangle: fill the triangle tx/ty+0, +1, +2 in tcolor, clipping signed
+; coordinates within +/-16383 to the target. As in OpenGL, the front face
 ; is counter-clockwise (as seen on screen): a clockwise or zero-area triangle is
 ; back-facing and is not drawn. Pixels are filled when their centre is inside
 ; the triangle, from the left edge up to (not including) the right edge, so
@@ -113,11 +115,15 @@ reject: clc
 .proc vex_draw_triangle
         jsr vex_tri_check
         bcs front
+        jmp vex_tri_clip
+front:  jsr vex_tri_front
+        bcs :+
         rts
-
+:       stz vex_tri_x2h
+        stz vex_tri_side
         ; Rotate the vertices (which keeps the winding) so a top vertex comes first
         ; and, if two share the top row, the one whose successor is below it.
-front:  lda vex_ty
+        lda vex_ty
         cmp vex_ty+1
         bcc :+
         lda vex_ty+1
@@ -138,6 +144,8 @@ pick:   lda vex_ty,x
 picked: ldy #0
 :       lda vex_tx,x
         sta vex_tri_tvx,y
+        lda vex_txh,x
+        sta vex_tri_tvxh,y
         lda vex_ty,x
         sta vex_tri_tvy,y
         lda next3,x
@@ -207,6 +215,8 @@ a0h:    ora vex_tgt_incp
         stx vex_tri_s2h
         lda vex_tri_tvx+1
         sta vex_tri_x2
+        lda vex_tri_tvxh+1
+        sta vex_tri_x2h
         stz vex_tri_side
         lda vex_tri_tvy+2
         sec
@@ -221,6 +231,8 @@ rightends:
         stx vex_tri_s2h
         lda vex_tri_tvx+2
         sta vex_tri_x2
+        lda vex_tri_tvxh+2
+        sta vex_tri_x2h
         lda #$80
         sta vex_tri_side
         lda vex_tri_tvy+1
@@ -231,7 +243,12 @@ rightends:
 flatbot:
         stz vex_tri_n2
 
-record: lda vex_tcolor
+record: lda vex_tri_x2h          ; side bit 0: top x high; bit 1: restarted x high
+        asl a
+        ora vex_tri_tvxh
+        ora vex_tri_side
+        sta vex_tri_side
+        lda vex_tcolor
         sta vex_tri_col
         lda vex_curbuf              ; a sprite's triangles are not kept for erasing
         cmp #2
@@ -269,6 +286,7 @@ fill:   jmp vex_tri_fill
 
 next3:  .byte 1, 2, 0
 .endproc
+vex_tri_draw_inside = vex_draw_triangle::front
 
 ; tslope: A (low), X (high) = the FX polygon increment for the edge from vertex
 ; X to vertex Y (tvx/tvy, Y below X): half the x step per row, in 1/512 pixels,
@@ -277,10 +295,14 @@ next3:  .byte 1, 2, 0
 ; rather than a division: q0 = floor(N * R / 65536) with R = ceil(65536 / dy) (trecip, dy >= 3)
 ; is q or q + 1, and one multiply back (q0 * dy > N) corrects it. N does not fit a signed
 ; operand, so N * R is accumulated as 2 * (N / 2) * R + (N & 1) * R. Checked exhaustively
-; (every |dx| 0..255, dy 1..239) against the division. dy 1 and 2 are exact shifts. Needs the
-; multiplier (vex_mult_begin), which vex_tri_check leaves on.
+; (every |dx| 0..255, dy 1..240) against the division. dy 1 and 2 are exact shifts.
+; Requires the multiplier; edges touching x=256 use the shared multiply/divide helper.
 .proc vex_tri_slope
-        lda vex_tri_tvy,y
+        lda vex_tri_tvxh,x
+        ora vex_tri_tvxh,y
+        beq :+
+        jmp wide
+:       lda vex_tri_tvy,y
         sec
         sbc vex_tri_tvy,x
         sta vex_tri_tdy                 ; dy > 0
@@ -384,6 +406,47 @@ sign:   stx vex_tri_t
         tax
         lda vex_tri_tdq
         rts
+
+wide:   lda vex_tri_tvy,y
+        sec
+        sbc vex_tri_tvy,x
+        sta vex_cdu
+        stz vex_cdu+1
+        stz vex_tri_tdneg
+        sec
+        lda vex_tri_tvx,y
+        sbc vex_tri_tvx,x
+        sta vex_cdv
+        lda vex_tri_tvxh,y
+        sbc vex_tri_tvxh,x
+        sta vex_cdv+1
+        bpl :+
+        dec vex_tri_tdneg
+        sec
+        lda #0
+        sbc vex_cdv
+        sta vex_cdv
+        lda #0
+        sbc vex_cdv+1
+        sta vex_cdv+1
+:       stz vex_cn
+        lda #1
+        sta vex_cn+1
+        cmp vex_cdv+1
+        bne divide
+        cmp vex_cdu
+        bne divide
+        stz vex_tri_tdq         ; the only 17-bit quotient is 65536 (dx=256,dy=1)
+        lda #8
+        sta vex_tri_tdq+1
+        ldx #$80
+        jmp sign
+divide: jsr vex_muldiv          ; product's high word < dy; quotient fits 16 bits
+        lda vex_dd0
+        sta vex_tri_tdq
+        lda vex_dd1
+        sta vex_tri_tdq+1
+        jmp quot
 .endproc
 
 ; vex_tri_fill: fill the triangle set up in tr_* with vex_tri_col (0 erases), using the
@@ -426,10 +489,14 @@ sign:   stx vex_tri_t
         sta VERA_CTRL
         lda vex_tri_lx
         sta FX_X_POS_L
-        stz FX_X_POS_H
+        lda vex_tri_side
+        and #1
+        sta FX_X_POS_H
         lda vex_tri_rx
         sta FX_Y_POS_L
-        stz FX_Y_POS_H
+        lda vex_tri_side
+        and #1
+        sta FX_Y_POS_H
         lda vex_tri_n1
         jsr rows
 
@@ -447,7 +514,10 @@ sign:   stx vex_tri_t
         sta VERA_CTRL
         lda vex_tri_x2
         sta FX_X_POS_L
-        stz FX_X_POS_H
+        lda vex_tri_side
+        lsr a
+        and #1
+        sta FX_X_POS_H
         bra :+
 right:  lda vex_tri_s2l
         sta FX_Y_INCR_L
@@ -457,7 +527,10 @@ right:  lda vex_tri_s2l
         sta VERA_CTRL
         lda vex_tri_x2
         sta FX_Y_POS_L
-        stz FX_Y_POS_H
+        lda vex_tri_side
+        lsr a
+        and #1
+        sta FX_Y_POS_H
 :       lda vex_tri_n2
         jsr rows
 done:   rts
@@ -479,12 +552,16 @@ row:    lda VERA_DATA1          ; step half a row; ADDR1 = the row's left pixel
         asl a
         asl a
         ora vex_tri_t
-        bra have
+        bne have
+        ; A span of 256 pixels cannot index the run as a byte length.
+        ldx #255
+        bra enter
 short:  and #$0E
         lsr a
 have:   beq next
         tax                     ; enter vex_plot_run for that many pixels
         dex
+enter:
         lda vex_plot_entry_lo,x
         sta vex_pent
         lda vex_plot_entry_hi,x
@@ -501,6 +578,13 @@ ret:    rts
 .proc vex_tri_track
         ldx #2
 vert:   lda vex_tx,x
+        ldy vex_txh,x
+        beq :+
+        lda vex_tgt_maxx
+:       cmp vex_tgt_maxx
+        bcc :+
+        lda vex_tgt_maxx
+:
         cmp vex_trk_x0
         bcs :+
         sta vex_trk_x0
@@ -508,6 +592,10 @@ vert:   lda vex_tx,x
         bcc :+
         sta vex_trk_x1
 :       lda vex_ty,x
+        cmp vex_tgt_maxy
+        bcc :+
+        lda vex_tgt_maxy
+:
         cmp vex_trk_y0
         bcs :+
         sta vex_trk_y0

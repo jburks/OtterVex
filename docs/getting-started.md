@@ -200,7 +200,7 @@ Build and run it with `make run-sprites`. See
 
 - Writing in C? See the [C guide](c-guide.md): the same library, called from cc65.
 - A point is on screen if `0 <= x < SCREEN_W` and `0 <= y < SCREEN_H`. Filled
-  triangles must be entirely on screen; lines, shapes and wireframes are
+  triangles are clipped to the target (coordinates within +/-16,383); shapes and wireframes are
   clipped. See [Concepts](concepts.md).
 - Several lines at once are cheaper than one at a time: routines that draw many
   lines batch them for you. See [Performance](performance.md).

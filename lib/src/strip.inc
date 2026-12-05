@@ -8,7 +8,7 @@
 ; odd triangles the first two are swapped (i+1, i, i+2), so every triangle has
 ; the winding of the first one and back-face culling applies normally: author
 ; the strip with its first triangle counter-clockwise on screen. Each triangle
-; follows the rules of vex_draw_triangle (so must be on screen).
+; follows the clipping and culling rules of vex_draw_triangle (+/-16383).
 .proc vex_draw_strip
         lda vex_strip_color
         sta vex_tcolor
@@ -61,8 +61,8 @@ vertex: lda vex_strip_x,y           ; triangle vertex X = strip vertex Y
 ; strip's vertex count (fewer than 3 draws nothing); vex_istrip_index, the slot numbers of all the
 ; strips' vertices, one strip after another (at most 256 entries in all); vex_istrip_colors, each
 ; strip's colour. Triangles, the odd-triangle swap and culling are those of vex_draw_strip, and
-; each triangle must be on the target (as for vex_draw_triangle: one with a vertex off the target
-; is not drawn). The three tables' addresses are patched into the loop (the code is in RAM).
+; off-target triangles are clipped as for vex_draw_triangle (+/-16383).
+; The three tables' addresses are patched into the loop (the code is in RAM).
 .segment "BSS"
 vex_istrip_n:      .res 1
 vex_istrip_sizes:  .res 2
