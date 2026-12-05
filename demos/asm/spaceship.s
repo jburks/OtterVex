@@ -262,6 +262,9 @@ done:   rts
         sta face_ptr+1
         ldy #0
 copy:   lda (face_ptr),y
+.ifndef SPUTNIK
+        jsr boost_palette_byte
+.endif
         sta VERA_DATA0
         inc face_ptr
         bne :+
@@ -282,6 +285,29 @@ copy:   lda (face_ptr),y
 .endif
         rts
 .endproc
+
+.if ::VEX_BPP = 8
+.ifndef SPUTNIK
+.proc boost_palette_byte
+        sta shade_tmp
+        and #$0F
+        asl
+        cmp #16
+        bcc :+
+        lda #15
+:       tax
+        lda shade_tmp
+        and #$F0
+        asl
+        bcc :+
+        lda #$F0
+:       sta shade_tmp
+        txa
+        ora shade_tmp
+        rts
+.endproc
+.endif
+.endif
 
 .proc build_depth
         lda #<ship_faces

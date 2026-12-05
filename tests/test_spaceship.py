@@ -42,6 +42,8 @@ def run_variant(indexed=False, clipping=False, lit=False):
     with tempfile.TemporaryDirectory(dir=BUILD) as directory:
         path = Path(directory)
         colors = {"red": (1, 0, 0), "green": (0, 1, 0)} if indexed else None
+        if indexed and not (lit or clipping):
+            colors = {"red": (0.35, 0.08, 0.08), "green": (0.1, 1, 0.1)}
         (path / ("sputnik.inc" if clipping else "spaceship.inc")).write_text(
             assembly(mesh, "ship", normals=True, colors=colors), encoding="ascii")
         prg, sym = path / "SHIPTEST.PRG", path / "SHIPTEST.sym"
@@ -114,6 +116,8 @@ def run_variant(indexed=False, clipping=False, lit=False):
                                      words("vex_vsy", "vex_vsyh", len(camera))))
             if actual_screen != [tuple(p) for p in screen]:
                 res.fail((yaw, "projection"), ["lighting overwrote projected vertex slots"])
+            if indexed:
+                check_material_palette(mc, res, yaw)
 
             pixels = {}
             for i in reversed(order):
@@ -134,7 +138,22 @@ def run_variant(indexed=False, clipping=False, lit=False):
             if not pixels or wrong:
                 res.fail((yaw, "filled pixels"),
                          [f"{len(wrong)} mismatches; first {wrong[:3]}; {len(pixels)} modeled pixels"])
+        if indexed:
+            saved = bytes(mc.g(labels["vex_video_save_pal"] + i) for i in range(512))
+            mc.call("vex_install_irq")
+            mc.call("vex_restore_state")
+            if read_vram(mc, 0x1FA00, 512) != saved:
+                res.fail("filled palette restore", ["material palette change was not restored"])
     return res.report(f"{n} faces, stable 16-bit radix sorting, two shaded frames pixel-exact")
+
+
+def check_material_palette(mc, res, yaw):
+    start, end = mc.L["ship_material_palette"], mc.L["ship_material_palette_end"]
+    palette = bytes((min(15, (mc.g(i) >> 4) * 2) << 4) |
+                    min(15, (mc.g(i) & 15) * 2) for i in range(start, end))
+    if read_vram(mc, 0x1FA00, len(palette)) != palette:
+        res.fail((yaw, "filled material intensity"),
+                 ["palette differs from doubled, saturated RGB channels"])
 
 
 def run_wire_lighting(mc, mesh, indexed):

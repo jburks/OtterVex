@@ -18,6 +18,7 @@ clipping path and spaceship demos have not yet been exercised on hardware.
 | `teapot.s` | 129 vertices, 218 faces, 347 edges | ~260,000 (with `ERASE_RECT`; ~284,000 with the full clear) | ~29.6 fps (299 frames in 601 VSYNCs; 30 fps needs about 260,000 every frame) |
 | `spaceship.s` | 162 vertices, 242 faces, 389 wireframe edges | Not cycle-profiled | 19.84 fps (120 frames / 360 VSYNCs) |
 | `spaceship.s` (`FILLED`) | Same mesh, centroid-depth sorting, rotated-normal gray shading, full clear | Not cycle-profiled | 9.98 fps (61 frames / 364 VSYNCs) |
+| `spaceship.s` (`FILLED`, 8bpp) | Same mesh, brighter material palette, centroid-depth sorting and rotated-normal lighting, full clear | Not cycle-profiled | 10.06 fps (61 frames / 361 VSYNCs) |
 | `cube.s` | filled cube, 6 strips, in a 64x64 sprite | ~42,000 (was ~52,000) | 60 fps |
 | `sphere.s` | filled checker sphere, radius 28, 26 vertices, 48 triangles, in a 64x64 sprite | ~113,000 (~108,000 at radius 24; was ~160,000) | 60 fps (was ~30) |
 

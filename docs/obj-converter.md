@@ -280,6 +280,11 @@ Alternatively import `build/indexed/spaceship.inc` explicitly with
 `--prefix ship --normals --materials` before running the filled targets.
 More than 32 visible triangles require full-buffer erasing.
 
+The indexed filled spaceship doubles each material palette RGB channel,
+saturating at 15, to brighten the imported colors. Lighting and material
+assignments are unchanged. The 4bpp gray, wireframe and Sputnik demos retain
+their original palettes.
+
 The filled demo's camera depth 330 and default radius 100 keep every vertex ahead
 of the near plane and within projection range. It does not implement near-plane
 polygon clipping or a Z-buffer. Centroid-depth painter's ordering can be wrong
@@ -296,7 +301,7 @@ Measured in the stable emulator at 8 MHz:
 | Variant | Presented frames / VSYNCs | Frame rate | Retimed GIF duration |
 |---|---|---|---|
 | Wireframe | 120 / 360 | 19.84 fps | 5.95 s |
-| Filled (8bpp MTL colors) | 62 / 365 | 10.11 fps | 5.93 s |
+| Filled (8bpp brighter MTL colors) | 61 / 361 | 10.06 fps | 5.86 s |
 
 Rates use `frames / VSYNCs * (25_000_000 / (800 * 525))`. GIF capture starts
 after the second presentation, so its duration is slightly shorter than the

@@ -7,6 +7,19 @@ session that owns the library; the repo's markdown files are updated with it.)
 The project is an **original vector graphics engine** for the X16/OtterX, with
 several demos.
 
+### Brighter filled spaceship (2026-12-05)
+
+- The regular 8bpp filled spaceship doubles material RGB channels, saturating
+  at 15. Lighting and material assignments are unchanged. The 4bpp gray,
+  wireframe and Sputnik demos retain their original palettes.
+- `build/spaceship-filled.gif` records the brighter version at normal speed:
+  **61 frames / 361 VSYNCs = 10.06 fps**, 5.86 s GIF. Preview inspected and
+  normal indexed PRG rebuilt.
+- Tests cover muted channels, saturation, exact pixels and full palette
+  restoration in the regular filled demo, without requiring the overlay.
+  `make all` and `make test TESTS=spaceship` passed (209 s) after separating
+  the overlay experiment.
+
 ### Face-lit wireframes: phase 2 (2026-12-05)
 
 - Optional `mesh_face_shaded` module / `vex_draw_mesh_wire_face_shaded` consumes
