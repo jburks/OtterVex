@@ -98,6 +98,8 @@ VEX_ERR_SIZE        = 4         ; a sprite size other than 32 or 64
 
 ; Meshes: inputs the strip arrays and vex_mesh_*
 .import vex_draw_mesh_wire
+.import vex_draw_mesh_wire_shaded, vex_mesh_shade, vex_mesh_shade_map
+.import vex_draw_mesh_wire_face_shaded, vex_mesh_face_shade, vex_mesh_face_shade_map
 
 ; Transform: matrix (8.8, 256 = 1.0) and translation applied to vertices, into the strip
 ; arrays. Inputs vex_xf_m (9 words), vex_xf_t (3 words), vex_xf_n, vex_xf_src (six arrays

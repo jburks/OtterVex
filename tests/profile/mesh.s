@@ -5,6 +5,9 @@
 
 .include "vera.inc"
 .include "ottervex.inc"
+.ifdef WIRE_LIT
+WIRE_SHADED = 1
+.endif
 
 CAMZ = 330
 
@@ -14,6 +17,13 @@ CAMZ = 330
 .segment "RODATA"
 .include "teapot.inc"
 .segment "CODE"
+.ifdef WIRE_LIT
+WIRE_NFACE = TP_NFACE
+WIRE_NORMALS = tp_normals
+.endif
+.ifdef WIRE_SHADED
+.include "wire_shading.inc"
+.endif
 
 .segment "BSS"
 h_yaw:      .res 1
@@ -24,6 +34,9 @@ h_pitch:    .res 1
         sei
         jsr vex_save_state
         jsr vex_init_video
+.ifdef WIRE_SHADED
+        jsr init_wire_shading
+.endif
         lda h_yaw
         sta vex_xf_yaw
         lda h_pitch
@@ -47,6 +60,16 @@ h_pitch:    .res 1
 xf_start:
         jsr vex_transform
 xf_end:
+.ifdef WIRE_LIT
+lighting_start:
+        jsr light_wire_faces
+lighting_end:
+.elseif .defined(WIRE_SHADED)
+depth_start:
+        ldx #TP_NVERT
+        jsr depth_wire_shades
+depth_end:
+.endif
         lda #TP_NVERT
         sta vex_mesh_nv
         lda #TP_NFACE
@@ -73,7 +96,13 @@ prep_end:
         sei
         jsr vex_begin_frame
 mesh_start:
+.ifdef WIRE_LIT
+        jsr vex_draw_mesh_wire_face_shaded
+.elseif .defined(WIRE_SHADED)
+        jsr vex_draw_mesh_wire_shaded
+.else
         jsr vex_draw_mesh_wire
+.endif
 mesh_end:
         bra mesh_end
 .endproc

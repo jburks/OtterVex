@@ -39,6 +39,12 @@ On WSL, use the mounted path for a Windows file, for example
 - `--normals` also emits per-triangle outward unit normals, scaled to 127 and
   rounded to signed integers. These are computed from the final triangulated,
   quantized geometry, not from the OBJ's possibly smoothed vertex normals.
+- `--feature-edges DEGREES` optionally removes shared edges whose adjacent
+  outward normals differ by at most that angle (finite, `0 <= DEGREES < 180`).
+  Angles are measured from the final quantized geometry using unrounded unit
+  normals. Boundary edges always remain; vertices, faces, normals and material
+  assignments are unchanged. `--feature-edges 0` removes coplanar diagonals.
+  Filtering is off by default, especially for curved meshes such as the teapot.
 
 OBJ texture coordinates and normals are read but not emitted. With `--materials`,
 `mtllib` files are resolved relative to the OBJ, and MTL `newmtl` / `Kd` diffuse RGB
@@ -101,12 +107,80 @@ Keep transformed depths within the projection range and coordinates within the
 renderer limits; a source radius near 32767 is not suitable for the default
 camera/projection setup.
 
-Edges include triangulation diagonals. Wireframe rendering uses back-face
+Edges include triangulation diagonals unless feature-edge filtering removes them. Wireframe rendering uses back-face
 culling, not full hidden-surface removal. The spaceship demo also shows how to
 project the vertex pool and fill depth-sorted triangles. This is demo code,
 not a new library filled-mesh API.
 
 ## Spaceship demos
+
+### Depth-cued wireframes
+
+```sh
+make run-teapot-shaded
+make gif-teapot-shaded
+python3 tools/obj_to_asm.py path/to/model.obj build/spaceship.inc --prefix ship --feature-edges 1
+make run-spaceship-shaded
+make gif-spaceship-shaded
+```
+
+Both demos also have `build-` and `bench-` targets. Shaded PRGs are
+`build/TEAPOTSHADED.PRG` and `build/SPACESHIPSHADED.PRG`; recordings are
+`build/teapot-shaded.gif` and `build/spaceship-shaded.gif`, with corresponding
+`-raw.gif` captures. Run/GIF builds use 480 VSYNCs, benchmarks 600.
+Ordinary teapot, spaceship and filled targets keep their original behavior.
+`make all` still needs no external model.
+
+`WIRE_SHADED` is the assemble-time switch. The shared demo helper computes one
+shade per transformed vertex, relative to camera depth 330 and radius 100:
+`clamp(3 + floor((430 - z) / 16), 3, 15)`. Edges average endpoint shades,
+not nibble-duplicated colors. Gray is the default; `WIRE_HUE` is an assembly
+R/G/B bit mask (1 red, 2 green, 4 blue, 7 white), and the renderer itself accepts
+any caller-provided shade-to-color map. Palette entries 0..15 are programmed
+once, with 0 black and 3..15 the visible ramp, and restored on exit.
+
+For Makefile-driven import, set `SPACESHIP_FEATURE_EDGES=1` alongside
+`SPACESHIP_OBJ`. Reimport an existing include explicitly when changing the
+filter angle; changing the variable alone does not invalidate generated data.
+Import with `--normals --materials` as well if the same include is used by the
+filled demos. Feature filtering is not applied to the teapot.
+
+These targets are depth cueing only; face lighting uses the separate targets below.
+
+### Face-lit wireframes (phase 2)
+
+```sh
+make run-teapot-lit
+make gif-teapot-lit
+python3 tools/obj_to_asm.py path/to/model.obj build/spaceship.inc --prefix ship --normals --feature-edges 1
+make run-spaceship-lit
+make gif-spaceship-lit
+make profile-mesh-lit
+```
+
+Both demos also have `build-` and `bench-` targets. Programs are
+`build/TEAPOTLIT.PRG` and `build/SPACESHIPLIT.PRG`; recordings are
+`build/teapot-lit.gif` and `build/spaceship-lit.gif` (and `-raw.gif`).
+Run/GIF builds use 480 VSYNCs, benchmarks 600, as for the depth-cued variants.
+
+`WIRE_LIT` selects face lighting and implies the shared palette initialization.
+The teapot generator emits triangle normals behind this assembly define, so
+ordinary and depth-cued programs do not link the extra data. Spaceship imports
+require `--normals`; missing normals are an assembly error. All 254 faces are
+supported, unlike the filled demo's single normal-transform batch ceiling of 248.
+Use `--materials` too if the same include serves the indexed filled demo.
+
+The demo computes a camera-facing directional headlight in object space once
+per frame, then one VERA three-term dot product per face, producing shades 3..15
+with ambient intensity and saturation. It does not rotate any edge normals or
+transform a face-normal pool each frame. Both front faces are averaged; silhouettes
+use only the front face, and boundaries their sole front face. This is lighting
+instead of depth cueing, not their combination. Gray remains the default;
+`WIRE_HUE` selects one hue using the same R/G/B bits and one-time palette.
+4bpp and 8bpp lit-model frames are tested pixel-exactly.
+
+The optional `vex_draw_mesh_wire_face_shaded` library entry consumes the caller's
+face shades and color map only. Lights and normals remain outside the renderer.
 
 ### Sputnik satellite
 

@@ -25,7 +25,7 @@ LIB_SRC    = $(wildcard $(LIB)/src/*.inc) $(wildcard $(LIB)/inc/*.inc) $(BUILD)/
 # The library's modules: lib/src/<module>.s, each assembled to its own object, so that the
 # linker takes from build/ottervex.lib only the modules a program uses (lib/src/vex.inc).
 LIB_MODULES = core vertex stripdata math target clear buffer line plot clip clip_edge triangle tri_clip triangle_wire \
-              strip strip_wire strip3d project near mesh transform shape video sine rows
+              strip strip_wire strip3d project near mesh mesh_shaded mesh_face_shaded transform shape video sine rows
 LIBFILE    = $(BUILD)/ottervex.lib
 DEMO_DEPS  = $(LIBFILE) $(wildcard $(LIB)/inc/*.inc) $(DEMOS)/asm/system.inc
 SRC        = $(DEMOS)/asm/main.s $(DEMOS)/asm/shapes.inc $(BUILD)/demo_tables.inc $(DEMO_DEPS)
@@ -186,7 +186,7 @@ $(BUILD)/VECDEMO.PRG: $(SRC) | $(BUILD)
 # call any library routine in it directly), one forced import per module.
 ALL_MODULES_IMPORTS = vex_cfg_screen_w vex_vsxl vex_strip_x vex_smul8 vex_target_sprite vex_clear_buffer vex_begin_frame \
         vex_draw_line vex_plot_run vex_clip_line vex_draw_triangle vex_draw_triangle_wire vex_draw_strip vex_draw_strip_wire \
-        vex_draw_strip3d_wire vex_project vex_near_cut vex_draw_mesh_wire vex_transform vex_draw_shape vex_init_video \
+        vex_draw_strip3d_wire vex_project vex_near_cut vex_draw_mesh_wire vex_draw_mesh_wire_shaded vex_draw_mesh_wire_face_shaded vex_transform vex_draw_shape vex_init_video \
         vex_sintab vex_tab_rowlo
 $(BUILD)/VECTEST.PRG: $(SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) $(foreach s,$(ALL_MODULES_IMPORTS),-Wl --force-import,$(s)) \
@@ -238,11 +238,47 @@ $(BUILD)/TEAPOTBENCH.PRG: $(TEAPOT_SRC) | $(BUILD)
 $(BUILD)/TEAPOTGIF.PRG: $(TEAPOT_SRC) | $(BUILD)
 	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $@ $(DEMOS)/asm/teapot.s $(LIBFILE)
 
+define shaded_demo
+$(BUILD)/$(2)$(4).PRG: $$($(2)_SRC) $(DEMOS)/asm/wire_shading.inc $(DEMOS)/asm/wire_lighting.inc Makefile | $(BUILD)
+	$$(CL65) $$(CLFLAGS) $$(OUTFILES) --asm-define $(5) --asm-define AUTOEXIT=480 -o $$@ $(DEMOS)/asm/$(1).s $$(LIBFILE)
+$(BUILD)/$(2)$(4)BENCH.PRG: $$($(2)_SRC) $(DEMOS)/asm/wire_shading.inc $(DEMOS)/asm/wire_lighting.inc Makefile | $(BUILD)
+	$$(CL65) $$(CLFLAGS) $$(OUTFILES) --asm-define $(5) --asm-define AUTOEXIT=600 --asm-define SPIN_WAIT -o $$@ $(DEMOS)/asm/$(1).s $$(LIBFILE)
+$(BUILD)/$(2)$(4)GIF.PRG: $$($(2)_SRC) $(DEMOS)/asm/wire_shading.inc $(DEMOS)/asm/wire_lighting.inc Makefile | $(BUILD)
+	$$(CL65) $$(CLFLAGS) $$(OUTFILES) --asm-define $(5) --asm-define AUTOEXIT=480 --asm-define GIFREC -o $$@ $(DEMOS)/asm/$(1).s $$(LIBFILE)
+build-$(1)-$(3): $(BUILD)/$(2)$(4).PRG
+run-$(1)-$(3): $(BUILD)/$(2)$(4).PRG
+	$$(X16EMU) $$(EMUFLAGS) -prg $$< -run
+bench-$(1)-$(3): $(BUILD)/$(2)$(4)BENCH.PRG
+	$$(X16EMU) $$(EMUFLAGS) -prg $$< -run -echo
+gif-$(1)-$(3): $(BUILD)/$(2)$(4)GIF.PRG
+	$$(call record_gif,$$<,$(BUILD)/$(1)-$(3).gif)
+.PHONY: build-$(1)-$(3) run-$(1)-$(3) bench-$(1)-$(3) gif-$(1)-$(3)
+endef
+$(eval $(call shaded_demo,teapot,TEAPOT,shaded,SHADED,WIRE_SHADED))
+$(eval $(call shaded_demo,spaceship,SPACESHIP,shaded,SHADED,WIRE_SHADED))
+$(eval $(call shaded_demo,teapot,TEAPOT,lit,LIT,WIRE_LIT))
+$(eval $(call shaded_demo,spaceship,SPACESHIP,lit,LIT,WIRE_LIT))
+
+$(BUILD)/MESHSHADEDBENCH.PRG: tests/profile/mesh.s $(DEMOS)/asm/wire_shading.inc $(BUILD)/teapot.inc $(DEMO_DEPS) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define WIRE_SHADED -o $@ $< $(LIBFILE)
+
+profile-mesh-shaded: $(BUILD)/MESHSHADEDBENCH.PRG
+	$(PYTHON) tests/profile_mesh.py --shaded
+.PHONY: profile-mesh-shaded
+
+$(BUILD)/MESHLITBENCH.PRG: tests/profile/mesh.s $(DEMOS)/asm/wire_shading.inc $(DEMOS)/asm/wire_lighting.inc $(BUILD)/teapot.inc $(DEMO_DEPS) | $(BUILD)
+	$(CL65) $(CLFLAGS) $(OUTFILES) --asm-define WIRE_LIT -o $@ $< $(LIBFILE)
+
+profile-mesh-lit: $(BUILD)/MESHLITBENCH.PRG
+	$(PYTHON) tests/profile_mesh.py --lit
+.PHONY: profile-mesh-lit
+
 # Optional external OBJ model: import it explicitly so ordinary builds need no local asset.
 SPACESHIP_OBJ ?=
+SPACESHIP_FEATURE_EDGES ?=
 ifneq ($(SPACESHIP_OBJ),)
 $(BUILD)/spaceship.inc: $(SPACESHIP_OBJ) tools/obj_to_asm.py | $(BUILD)
-	$(PYTHON) tools/obj_to_asm.py "$(SPACESHIP_OBJ)" $@ --prefix ship --normals --materials
+	$(PYTHON) tools/obj_to_asm.py "$(SPACESHIP_OBJ)" $@ --prefix ship --normals --materials $(if $(SPACESHIP_FEATURE_EDGES),--feature-edges $(SPACESHIP_FEATURE_EDGES))
 else
 $(BUILD)/spaceship.inc:
 	@echo 'Import the model first: python3 tools/obj_to_asm.py path/to/model.obj $@ --prefix ship --normals --materials' >&2
@@ -328,7 +364,7 @@ $(BUILD)/INDEXEDTEST.PRG: tests/indexed.s $(DEMO_DEPS) | $(BUILD)
 
 # The teapot's strips, tessellated from the original Bezier patches (2 x 2 per
 # patch: 129 vertices, 218 faces, 347 edges; 3 x 3 would need more vertex slots)
-$(BUILD)/teapot.inc: $(DEMOS)/asm/gen_teapot.py $(DEMOS)/asm/assets/teapot_bezier | $(BUILD)
+$(BUILD)/teapot.inc: $(DEMOS)/asm/gen_teapot.py tools/obj_to_asm.py $(DEMOS)/asm/assets/teapot_bezier | $(BUILD)
 	cd $(DEMOS)/asm && $(PYTHON) gen_teapot.py ../../$@
 
 # The sprite demos (from mcpTest): a tumbling cube and a bouncing checkerboard sphere, drawn into

@@ -19,9 +19,13 @@ ANGLES = [(0, 14), (37, 0), (100, 20), (160, 8), (230, 30)]
 
 
 def main():
+    shaded = '--shaded' in sys.argv[1:]
+    lit = '--lit' in sys.argv[1:]
     with Emu() as e:
-        e.load('build/MESHBENCH.PRG', 'build/MESHBENCH.sym')
-        top = e.addr('vex_draw_mesh_wire')
+        program = 'MESHLITBENCH' if lit else 'MESHSHADEDBENCH' if shaded else 'MESHBENCH'
+        e.load(f'build/{program}.PRG', f'build/{program}.sym')
+        top = e.addr('vex_mesh_face_shaded_core' if lit else
+                     'vex_mesh_shaded_core' if shaded else 'vex_draw_mesh_wire')
         # the labels inside draw_mesh_wire / lines_flush (the library's -g symbols); the mesh's
         # are the ones inside draw_mesh_wire's address range
         inside = sorted(a for n, a in e.all_syms if n in ('face', 'edges', 'done') and top < a < top + 0x200)
@@ -55,6 +59,17 @@ def main():
     total = sum(mean.values())
     print('  mean     ' + ''.join(f'{mean[n]:9.0f}' for n in names) + f'{total:9.0f}')
     print('  share    ' + ''.join(f'{100 * mean[n] / total:8.0f}%' for n in names))
+    if shaded or lit:
+        with Emu() as e:
+            e.load(f'build/{program}.PRG', f'build/{program}.sym')
+            costs = []
+            for yaw, pitch in ANGLES:
+                e.poke('h_yaw', yaw)
+                e.poke('h_pitch', pitch)
+                costs.append(e.time('run_prep', 'lighting_start' if lit else 'depth_start',
+                                    'lighting_end' if lit else 'depth_end'))
+        print(f'  {"face lighting" if lit else "depth cue"} mean: '
+              f'{sum(costs) / len(costs):.0f} cycles ({costs})')
 
 
 if __name__ == '__main__':

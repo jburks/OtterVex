@@ -43,6 +43,9 @@ rel:        .res 2
 .segment "CODE"
 start:  jsr vex_save_state
         jsr vex_init_video
+.ifdef WIRE_SHADED
+        jsr init_wire_shading
+.endif
         jsr vex_install_irq
 .ifdef REDRAW
         lda #VEX_ERASE_REDRAW   ; (assemble with --asm-define REDRAW to erase by redrawing)

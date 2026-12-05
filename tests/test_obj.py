@@ -16,6 +16,36 @@ SQUARE = "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nf 1 2 3 4\n"
 
 
 class ObjTests(unittest.TestCase):
+    def test_feature_edges_preserve_faces_and_boundaries(self):
+        obj = parse_obj(SQUARE)
+        original = convert(obj)
+        filtered = convert(obj, feature_edges=0)
+        self.assertEqual(filtered.triangles, original.triangles)
+        self.assertEqual(filtered.vertices, original.vertices)
+        self.assertEqual(filtered.face_materials, original.face_materials)
+        self.assertEqual(filtered.edges, [e for e in original.edges if e[3] == 0xFF])
+        folded = parse_obj("v 0 0 0\nv 2 0 0\nv 0 2 0\nv 0 0 2\nf 1 2 3\nf 2 1 4\n")
+        self.assertEqual(len(convert(folded, feature_edges=89).edges), 5)
+        self.assertEqual(len(convert(folded, feature_edges=90).edges), 4)
+        for angle in (-1, 180, math.inf, math.nan):
+            with self.subTest(angle=angle), self.assertRaisesRegex(ObjError, "feature edge angle"):
+                convert(obj, feature_edges=angle)
+
+    def test_feature_edges_cli(self):
+        with tempfile.TemporaryDirectory(dir=PROJECT / "build") as directory:
+            source, output = Path(directory) / "model.obj", Path(directory) / "mesh.inc"
+            source.write_text(SQUARE)
+            command = [sys.executable, str(PROJECT / "tools/obj_to_asm.py"),
+                       str(source), str(output), "--feature-edges"]
+            result = subprocess.run(command + ["0"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("OBJ_NEDGE = 4", output.read_text())
+            original = output.read_text()
+            result = subprocess.run(command + ["nan"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("feature edge angle", result.stderr)
+            self.assertEqual(output.read_text(), original)
+
     def test_texture_colors_uv_triangulation_and_budget(self):
         from PIL import Image
         with tempfile.TemporaryDirectory(dir=PROJECT / "build") as directory:

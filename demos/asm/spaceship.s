@@ -7,6 +7,9 @@
 
 .include "vera.inc"
 .include "ottervex.inc"
+.ifdef WIRE_LIT
+WIRE_SHADED = 1
+.endif
 
 .segment "CODE"
         jmp start
@@ -71,6 +74,19 @@ face_colors: .res SHIP_NFACE
 CAMZ = 330
 PITCH = 14
 YAW_RATE = $00B6                ; one revolution in approximately 360 VSYNCs
+.ifdef WIRE_LIT
+.ifndef ship_normals
+        .error "Reimport with --prefix ship --normals for face-lit wireframes"
+.endif
+WIRE_NFACE = SHIP_NFACE
+WIRE_NORMALS = ship_normals
+.endif
+.ifdef WIRE_SHADED
+.ifdef FILLED
+        .error "WIRE_SHADED requires the wireframe demo"
+.endif
+.include "wire_shading.inc"
+.endif
 
 .segment "DATA"
 phase_lo: .byte 0
@@ -186,6 +202,12 @@ done:   rts
         sta vex_xf_src+1
         jsr vex_xf_dst_strip
         jsr vex_transform
+.ifdef WIRE_LIT
+        jsr light_wire_faces
+.elseif .defined(WIRE_SHADED)
+        ldx #SHIP_NVERT
+        jsr depth_wire_shades
+.endif
 .ifdef FILLED
         ldx #SHIP_NVERT
         jsr vex_project_verts
@@ -212,7 +234,13 @@ done:   rts
         sta vex_mesh_edges+1
         lda #$77
         sta vex_mesh_color
+.ifdef WIRE_LIT
+        jmp vex_draw_mesh_wire_face_shaded
+.elseif .defined(WIRE_SHADED)
+        jmp vex_draw_mesh_wire_shaded
+.else
         jmp vex_draw_mesh_wire
+.endif
 .endif
 .endproc
 

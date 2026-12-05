@@ -351,6 +351,74 @@ its two sides, or `$FF` for none (an open edge). List each edge once; an edge li
 use it. Pass pointers by storing the low byte then the high byte. The face and edge
 tables may be in banked RAM (see [Memory](#memory)).
 
+### `vex_draw_mesh_wire_shaded`
+
+Optional module `mesh_shaded`, with the same mesh inputs, clipping, culling and
+flush as `vex_draw_mesh_wire`. The original routine is unchanged and does not
+link the shaded module.
+
+| Additional input | Contract |
+|---|---|
+| `vex_mesh_shade` (pointer) | One byte per vertex, each in `0..15`; explicitly set to zero to disable shading |
+| `vex_mesh_shade_map` (pointer) | 16 bytes mapping shade indices to line colors; required when shading is enabled |
+
+Each visible edge uses `map[(shade[a] + shade[b]) >> 1]`, rounding down.
+The shades belong to the original endpoints even when the line is clipped.
+In 4bpp the map must duplicate the palette index in both nibbles (`$77`);
+in 8bpp it holds the actual palette index. Both modes are tested. Reserve
+palette index 0 for erasing: map every shade that can occur to a nonzero color.
+The caller owns palette setup, depth cueing, lighting and hue selection.
+
+Set both pointer bytes before calling, including the zero/off value; BSS is
+not automatically initialized. A zero shade pointer delegates to the original
+routine (13 extra cycles). Shade and map tables may be in the current RAM bank.
+The enabled routine patches its own RAM code once per call, like
+`vex_transform`: it is not reentrant and cannot execute from ROM.
+There is no C wrapper for this optional entry point yet.
+
+The demo helper in `demos/asm/wire_shading.inc` computes vertex depth shades for
+a radius-100 model at camera depth 330 and installs entries 0..15 once after
+video initialization, with FX nibble writes disabled during palette programming.
+Both video modes save and restore every entry it changes.
+
+### `vex_draw_mesh_wire_face_shaded`
+
+Optional module `mesh_face_shaded`, using the same mesh inputs and color-byte
+format as the vertex-shaded routine:
+
+| Additional input | Contract |
+|---|---|
+| `vex_mesh_face_shade` (pointer) | One shade byte `0..15` per face, indexed like `vex_mesh_faces`; pointer 0 disables shading |
+| `vex_mesh_face_shade_map` (pointer) | 16 bytes mapping shades to line colors; required when shading is enabled |
+
+For each edge, after the mesh's normal facing test:
+
+- Both adjacent faces front-facing: use `map[(shade[f0] + shade[f1]) >> 1]`.
+- Only one front-facing: use that face's shade, without averaging with the back face.
+- Boundary (`$FF` on either side): use the actual front-facing face.
+- Neither front-facing: draw nothing.
+
+No shade entry for `$FF` is required or read. The facing decisions include
+near-plane cutting; screen/near-clipped lines retain their face-derived color.
+The core consumes intensities only and knows nothing about lights, normals or
+materials. It does not combine face shading with vertex depth cueing.
+
+Explicitly initialize both pointer bytes. Off delegates to `vex_draw_mesh_wire`
+with 13 extra cycles; the original and vertex-shaded entry points are unchanged.
+The enabled routine patches RAM code, is not reentrant, and has no C wrapper.
+Tables can reside in the current RAM bank. Use nonzero mapped colors for visible
+edges in either 4bpp or 8bpp.
+
+`demos/asm/wire_lighting.inc` is demo policy, not library lighting. It uses
+generated object-space normals (signed 16-bit x/y/z low/high arrays, scaled to
+127) and the frame's rotation matrix. A camera headlight `(0,0,-256)` becomes
+the negative third row of `vex_xf_m` in object space, computed once per frame.
+One three-term VERA multiply-accumulate per face gives
+`I = clamp(floor(dot(normal, light) / 256), 0, 127)` and
+`shade = 3 + floor(12 * I / 127)`. Normals are never rotated per edge or face.
+The helper supports 1..254 faces and leaves camera vertices and the matrix intact.
+Palette setup remains the one-time shared gray/hue ramp.
+
 ### `vex_project`
 
 Projects one point. In: `vex_px3`, `vex_py3`, `vex_pz3` (16-bit signed camera space). Out:

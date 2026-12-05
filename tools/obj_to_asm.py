@@ -303,7 +303,8 @@ def parse_axes(value: str) -> Axes:
     return axes
 
 
-def convert(obj: Obj, radius: int = 100, axes: Axes = ((0, 1), (1, -1), (2, 1))) -> Mesh:
+def convert(obj: Obj, radius: int = 100, axes: Axes = ((0, 1), (1, -1), (2, 1)),
+            *, feature_edges: Optional[float] = None) -> Mesh:
     if not 1 <= radius <= 32767:
         raise ObjError("radius must be in 1..32767")
     if (len(axes) != 3 or {axis for axis, _ in axes} != {0, 1, 2} or
@@ -364,11 +365,21 @@ def convert(obj: Obj, radius: int = 100, axes: Axes = ((0, 1), (1, -1), (2, 1)))
                     raise ObjError(f"{obj.source}:{lines[f]}: inconsistent winding across edge {key}")
                 edges[i] = (ea, eb, first, f)
     materials = list(dict.fromkeys(face.material for face in obj.faces if face.material is not None))
-    return Mesh(vertices, triangles, edges, materials, len(obj.faces), face_materials)
+    mesh = Mesh(vertices, triangles, edges, materials, len(obj.faces), face_materials)
+    if feature_edges is not None:
+        if not math.isfinite(feature_edges) or not 0 <= feature_edges < 180:
+            raise ObjError("feature edge angle must be finite and in 0..180 (exclusive)")
+        normals = triangle_normals(mesh)
+        threshold = math.cos(math.radians(feature_edges))
+        mesh.edges = [
+            e for e in edges if e[3] == 0xFF or
+            sum(a * b for a, b in zip(normals[e[2]], normals[e[3]])) < threshold - EPS
+        ]
+    return mesh
 
 
-def face_normals(mesh: Mesh) -> List[IntVertex]:
-    normals: List[IntVertex] = []
+def triangle_normals(mesh: Mesh) -> List[Vertex]:
+    normals: List[Vertex] = []
     for a, b, c in mesh.triangles:
         p, q, r = mesh.vertices[a], mesh.vertices[b], mesh.vertices[c]
         ux, uy, uz = (q[k] - p[k] for k in range(3))
@@ -377,9 +388,12 @@ def face_normals(mesh: Mesh) -> List[IntVertex]:
         length = math.sqrt(sum(value * value for value in n))
         if length == 0:
             raise ObjError("cannot compute a normal for a degenerate triangle")
-        normals.append((round(n[0] * 127 / length), round(n[1] * 127 / length),
-                        round(n[2] * 127 / length)))
+        normals.append(tuple(value / length for value in n))
     return normals
+
+
+def face_normals(mesh: Mesh) -> List[IntVertex]:
+    return [tuple(round(value * 127) for value in n) for n in triangle_normals(mesh)]
 
 
 def assembly(mesh: Mesh, prefix: str = "obj", *, normals: bool = False,
@@ -447,6 +461,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--radius", type=int, default=100, help="bounding radius in engine units (default 100)")
     parser.add_argument("--axes", default="x,-y,z", help="output axes (default x,-y,z, matching gen_teapot.py)")
     parser.add_argument("--normals", action="store_true", help="emit per-triangle unit normals for flat lighting")
+    parser.add_argument("--feature-edges", type=float, metavar="DEGREES",
+                        help="omit shared edges at or below this dihedral angle (0 <= angle < 180)")
     parser.add_argument("--materials", action="store_true", help="load mtllib diffuse colors and emit 8bpp shaded palette")
     parser.add_argument("--texture-colors", action="store_true",
                         help="sample map_Kd UV centroids into flat material colors (implies --materials)")
@@ -457,7 +473,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.input.resolve() == args.output.resolve():
             raise ObjError("input and output must be different files")
         obj = parse_obj(args.input.read_text(encoding="utf-8-sig"), str(args.input))
-        mesh = convert(obj, args.radius, parse_axes(args.axes))
+        mesh = convert(obj, args.radius, parse_axes(args.axes), feature_edges=args.feature_edges)
         colors = None
         if args.materials or args.texture_colors:
             colors = {}

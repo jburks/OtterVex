@@ -55,6 +55,64 @@ unrelated change moved its data by ~900 bytes. The figures above are with alignm
 
 A teapot frame is that plus the transform (~50,000), the erase (~30,000) and the frame loop.
 
+### Depth-cued wireframes (2026-12-05)
+
+Normal-speed stable-emulator captures, same 480-VSYNC run:
+
+| Demo | Drawn frames / VSYNCs | Presentation rate |
+|---|---|---|
+| Original teapot | 239 / 481 | 29.58 fps |
+| Gray depth-cued teapot | 179 / 481 | 22.15 fps |
+| Gray depth-cued spaceship (389 edges, unfiltered) | 160 / 480 | 19.84 fps |
+
+Rates are `drawn / VSYNCs * 59.5238095`, not GIF picture counts. The teapot
+loses 25.1% presentation rate: about 10k extra work cycles push many frames
+over its two-VSYNC budget. Four captured rotation phases of each model were
+visually inspected; the ramp remains gray and rear edges are dimmer.
+
+`make profile-mesh` and `make profile-mesh-shaded`, mean of the same five angles:
+original mesh 188,068 cycles, shaded mesh 193,778 (+5,710, 3.0%).
+The edge phase rises from 81,983 to 87,637 (+5,654); shading costs
+28 cycles per visible edge before indexed-load page crossings, plus 54 cycles
+of enabled setup. Culled edges do not pay the shade lookup.
+The demo's per-vertex depth cue costs 4,529 cycles for 129 vertices
+(about 35 per vertex). Total added work is about 10,239 cycles per frame.
+Shade/map page alignment avoids extra indexed-load crossings.
+
+The unshaded entry point has no added instructions or linked shader object.
+Calling the optional entry with its shade pointer set to zero costs 13 cycles
+and produces identical pixels and line records. Feature-edge filtering in the
+OBJ converter can remove coplanar diagonals without runtime work or face loss.
+
+### Face-lit wireframes (phase 2, 2026-12-05)
+
+Normal-speed stable-emulator captures, 480-VSYNC runs:
+
+| Demo | Drawn frames / VSYNCs | Presentation rate |
+|---|---|---|
+| Original teapot, rechecked | 239 / 481 | 29.58 fps |
+| Face-lit gray teapot | 160 / 480 | 19.84 fps |
+| Face-lit gray spaceship (389 edges, unfiltered) | 160 / 480 | 19.84 fps |
+
+The lit teapot is 32.9% below the original and 10.4% below the depth-cued
+variant's measured rate. Lighting replaces depth cueing in these targets.
+Four rotation phases of each lit recording were visually inspected: one gray
+hue, bright facing surfaces and dimmer sides, with silhouettes not averaged
+against back-face intensities. Neither lit demo has been checked on hardware.
+
+`make profile-mesh-lit`, the same five angles as the baseline:
+mesh draw 194,595 cycles versus 188,068 (+6,527, 3.5%); edge phase
+88,438 versus 81,983 (+6,455). Enabled face-shade setup costs 70 cycles;
+per visible edge, face-shade selection/map costs 36 cycles with both faces
+front, 29 with only f0 front, or 20 with only f1 front (before page crossings).
+Culled edges pay no shade lookup. Off dispatch costs 13 cycles, as for vertex shading.
+
+Demo face lighting costs 31,258 cycles for 218 faces, about 143 per face
+including setup. The object-space headlight is computed once from the
+rotation matrix's third row; each face then uses one three-term VERA dot
+product with its static normal. Added work versus an original teapot frame
+is about 37,785 cycles; the normal pool is not rotated every frame.
+
 ## Transforming vertices
 
 Measured by `make profile-xform` (exact cycle counts over the emulator's MCP interface)

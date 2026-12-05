@@ -54,6 +54,8 @@ The modules in `lib/src/`:
 | `near.inc` | The near plane for the wireframe 3D routines: facing, cutting and edges of what crosses it. |
 | `strip3d.inc` | `vex_draw_strip3d_wire`: perspective strips. |
 | `mesh.inc` | `vex_draw_mesh_wire`: perspective indexed meshes. |
+| `mesh_shaded.s` | Optional `vex_draw_mesh_wire_shaded`: caller-supplied vertex intensities and color map. |
+| `mesh_face_shaded.s` | Optional face intensities: average two front faces; front-only silhouettes and boundary edges. |
 | `transform.inc` | `vex_transform`: a 3x3 matrix and translation applied to a vertex list on the VERA multiply-accumulate (~376 cycles a vertex); `vex_xf_rotate`: yaw-then-pitch matrix. |
 | `video.inc` | Video setup and restore, the VSYNC interrupt, `vex_wait_vsync` (sleeps with `WAI`), `vex_flip`. |
 | `sine.s`, `rows.s` | Modules holding only tables: `vex_sintab`, and the row addresses shared by buffer, line and triangle. |
@@ -111,6 +113,8 @@ front-facing, as in OpenGL; back-facing triangles are culled.
 | `vex_draw_strip3d_wire` | the above plus `vex_strip_z/zh`, camera space; near plane at `VEX_Z_NEAR`. |
 | `vex_transform` | `vex_xf_m` (9 words, 8.8), `vex_xf_t` (3 words), `vex_xf_n`, `vex_xf_src` (six arrays: x/y/z low, high), `vex_xf_dst` (six array addresses; `vex_xf_dst_strip` for the strip arrays). |
 | `vex_draw_mesh_wire` | `vex_strip_x/y/z` (≤ 248 vertices), `vex_mesh_nv`, `vex_mesh_nf`, `vex_mesh_faces`, `vex_mesh_ne`, `vex_mesh_edges`, `vex_mesh_color`. |
+| `vex_draw_mesh_wire_shaded` | Same mesh inputs, plus `vex_mesh_shade` (vertex shades `0..15`, pointer 0 = off) and `vex_mesh_shade_map` (16 line colors). |
+| `vex_draw_mesh_wire_face_shaded` | Same mesh inputs, plus `vex_mesh_face_shade` (face shades `0..15`, pointer 0 = off) and `vex_mesh_face_shade_map` (16 line colors). |
 
 Line drawing is batched: routines that add several lines end with
 `vex_lines_flush`. Lines and triangles are recorded per buffer so `vex_begin_frame` can
@@ -147,8 +151,8 @@ Assembly demos and their data are in `demos/asm/`, the C demos in `demos/c/`.
 | `main.s` | Tunnel, flying shapes, ship, filled and wireframe triangles. |
 | `strips.s` | Filled twisting ribbon and wireframe tumbling ring (triangle strips). |
 | `icosa.s` | Perspective icosahedron with near-plane clipping. |
-| `teapot.s` | Wireframe Utah teapot mesh. |
-| `spaceship.s` | Optional imported OBJ spaceship: wireframe or material-colored filled 3D (`make run-spaceship`, `make run-spaceship-filled SPACESHIP_OBJ=path/to/model.obj`; filled targets build a separate 8bpp library, see `docs/obj-converter.md`). |
+| `teapot.s` | Wireframe Utah teapot mesh; optional depth-cued gray (`make run-teapot-shaded`) or face-lit gray (`make run-teapot-lit`); both also have `build-`, `bench-`, `gif-` targets. |
+| `spaceship.s` | Optional imported OBJ spaceship: wireframe, depth-cued gray (`make run-spaceship-shaded`), face-lit gray (`make run-spaceship-lit`, import with `--normals`), or material-colored filled 3D (`make run-spaceship`, `make run-spaceship-filled SPACESHIP_OBJ=path/to/model.obj`; filled targets build a separate 8bpp library, see `docs/obj-converter.md`). |
 | `sputnik.s` | Optional Sputnik satellite OBJ/MTL/PNG, baking UV texture samples into flat shaded colors in a 120-row double-buffered 8bpp bitmap (no sprites or runtime texture mapping): `make run-sputnik SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj`. |
 | `sputnik-clip.s` | The same filled satellite translated through all four target edges, completely outside and back in: `make run-sputnik-clip SPUTNIK_OBJ=path/to/PUSHILIN_satellite.obj` (also `build-`, `bench-`, `gif-sputnik-clip`). |
 | `cube.s` | Filled, tumbling cube drawn into a double-buffered 64x64 sprite over a 320x240 display (`make run-cube`). |
@@ -171,6 +175,8 @@ make                    # bundled demos → build/*.PRG (optional spaceship need
 make run-cube | run-sphere | run-minimal | run-sprites | run-minimal-c | run-sprites-c | run-icosa-c | run | run-strips | run-icosa | run-teapot
 make bench | bench-strips | bench-ring | bench-icosa | bench-teapot
 make profile-xform | profile-mesh | profile-erase   # cycle-exact profiles over the emulator's MCP server
+make profile-mesh-shaded                          # shade overhead and demo depth-cue cost
+make profile-mesh-lit                             # face shade overhead and demo lighting cost
 python3 tests/profile_sprites.py [--save NAME] [--compare NAME]   # cube/sphere frames, per stage
 make gif | gif-sprites | gif-strips | gif-icosa | gif-teapot | gif-sphere
 make run-spaceship | run-spaceship-filled    # after OBJ import; six-second runs

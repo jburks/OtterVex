@@ -68,6 +68,8 @@
 .global vex_erase_mode, vex_flip, vex_init_video, vex_install_irq, vex_istrip_colors
 .global vex_istrip_index, vex_istrip_n, vex_istrip_sizes, vex_line_core, vex_lines_flush
 .global vex_mesh_color, vex_mesh_edges, vex_mesh_faces, vex_mesh_ne, vex_mesh_nf, vex_mesh_nv
+.global vex_draw_mesh_wire_shaded, vex_mesh_shade, vex_mesh_shade_map
+.global vex_draw_mesh_wire_face_shaded, vex_mesh_face_shade, vex_mesh_face_shade_map
 .global vex_muldiv, vex_mult_begin, vex_project, vex_project_verts, vex_prx, vex_pry, vex_px3
 .global vex_py3, vex_pz3, vex_restore_state, vex_save_state, vex_sext, vex_shr6, vex_sintab
 .global vex_smul7, vex_smul8, vex_spr_addr, vex_spr_size, vex_strip_color, vex_strip_n

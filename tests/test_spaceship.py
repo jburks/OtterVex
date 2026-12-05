@@ -17,18 +17,22 @@ from tools.obj_to_asm import assembly, convert, face_normals, parse_obj
 
 def run():
     passed = run_variant() & run_variant(indexed=True) & run_variant(indexed=True, clipping=True)
+    passed &= run_variant(lit=True) & run_variant(indexed=True, lit=True)
     if os.environ.get("SPUTNIK_CLIP_PRG"):
         prg = os.environ["SPUTNIK_CLIP_PRG"]
         passed &= run_clipping(Machine(prg=prg, sym=prg.replace(".PRG", ".sym")))
     return passed
 
 
-def run_variant(indexed=False, clipping=False):
-    text = "".join(f"v {x} {y} {8 * (y % 3)}\n" for y in range(9) for x in range(16))
+def run_variant(indexed=False, clipping=False, lit=False):
+    width = 17 if lit else 16
+    text = "".join(f"v {x} {y} {8 * (y % 3)}\n" for y in range(9) for x in range(width))
     for y in range(8):
-        for x in range(15):
-            a = y * 16 + x + 1
-            text += f"usemtl {'red' if x % 2 else 'green'}\nf {a + 16} {a + 17} {a + 1} {a}\n"
+        for x in range(width - 1):
+            if lit and (x, y) == (15, 7):
+                continue
+            a = y * width + x + 1
+            text += f"usemtl {'red' if x % 2 else 'green'}\nf {a + width} {a + width + 1} {a + 1} {a}\n"
     mesh = convert(parse_obj(text))
     n = len(mesh.triangles)
     cl65 = shutil.which("cl65") or str(Path.home() / "cc65/bin/cl65")
@@ -43,7 +47,7 @@ def run_variant(indexed=False, clipping=False):
         prg, sym = path / "SHIPTEST.PRG", path / "SHIPTEST.sym"
         subprocess.run([cl65, "-t", "cx16", "-C", str(Path(PROJECT) / "lib/cx16-ottervex-asm.cfg"),
                         "-u", "__EXEHDR__", "-g",
-                        *([] if clipping else ["--asm-define", "FILLED"]),
+                        *([] if clipping else ["--asm-define", "WIRE_LIT" if lit else "FILLED"]),
                         "--asm-define", f"VEX_BPP={8 if indexed else 4}",
                         "--asm-include-dir", directory,
                         "--asm-include-dir", str(Path(PROJECT) / "lib/inc"),
@@ -56,6 +60,8 @@ def run_variant(indexed=False, clipping=False):
         mc = Machine(prg=str(prg), sym=str(sym))
         if clipping:
             return run_clipping(mc)
+        if lit:
+            return run_wire_lighting(mc, mesh, indexed)
         labels = mc.L
 
         def read(name, count):
@@ -129,6 +135,56 @@ def run_variant(indexed=False, clipping=False):
                 res.fail((yaw, "filled pixels"),
                          [f"{len(wrong)} mismatches; first {wrong[:3]}; {len(pixels)} modeled pixels"])
     return res.report(f"{n} faces, stable 16-bit radix sorting, two shaded frames pixel-exact")
+
+
+def run_wire_lighting(mc, mesh, indexed):
+    from common import facing3d, projected
+    from test_mesh import face_light_shades
+
+    res = Result("face-lit spaceship" + (" (8bpp)" if indexed else " (4bpp)"))
+    L = mc.L
+    height, width = (120, 180) if indexed else (H, W)
+    stride = 320 if indexed else 160
+    normals = face_normals(mesh)
+    mc.call("init_wire_shading")
+    for yaw in (0, 37):
+        mc.m(L["phase_hi"], yaw)
+        mc.call("vex_begin_frame")
+        mc.call("draw_scene")
+        shades = face_light_shades(model_matrix(yaw, 14), normals)
+        if [mc.g(L["wire_face_shades"] + i) for i in range(len(mesh.triangles))] != shades:
+            res.fail((yaw, "254 face shades"), ["face intensities differ from object-space light model"])
+        camera = model_transform(model_matrix(yaw, 14), (0, 0, 330), mesh.vertices)
+        actual_camera = [tuple(s16(mc.g(L[name] + i) | mc.g(L[name + "h"] + i) << 8)
+                               for name in ("vex_strip_x", "vex_strip_y", "vex_strip_z"))
+                         for i in range(len(camera))]
+        if actual_camera != camera:
+            res.fail((yaw, "camera vertices"), ["face lighting overwrote camera vertices"])
+        front, projected_screen = projected(camera)
+        facing = [facing3d(camera, front, projected_screen, face) for face in mesh.triangles]
+        screen = [(p[0] - (W - width) // 2, p[1] - (H - height) // 2) for p in projected_screen]
+        actual = read_vram(mc, mc.buffer_base(), stride * (height + (1 if indexed else 0)))
+        mc.call("vex_clear_buffer")
+        mc.call("vex_begin_frame")
+        mc.call("vex_mult_begin")
+        for a, b, f0, f1 in mesh.edges:
+            visible = [f for f in (f0, f1) if f != 255 and facing[f]]
+            if not visible:
+                continue
+            shade = sum(shades[f] for f in visible) // len(visible)
+            mc.m(L["vex_lcolor"], shade if indexed else shade * 17)
+            for i, (x, y) in enumerate((screen[a], screen[b])):
+                mc.m(L["vex_vsxl"] + i, x)
+                mc.m(L["vex_vsxh"] + i, x >> 8)
+                mc.m(L["vex_vsy"] + i, y)
+                mc.m(L["vex_vsyh"] + i, y >> 8)
+            mc.call("vex_clip_line", x=1, y=0)
+        mc.call("vex_lines_flush")
+        expected = read_vram(mc, mc.buffer_base(), len(actual))
+        wrong = [i for i, (a, b) in enumerate(zip(actual, expected)) if a != b]
+        if not any(actual) or wrong:
+            res.fail((yaw, "face-lit pixels"), [f"{len(wrong)} byte mismatches, first {wrong[:3]}"])
+    return res.report("254 faces, object-space light, two pixel-exact frames and guard row")
 
 
 def run_clipping(mc):

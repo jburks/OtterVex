@@ -1,5 +1,6 @@
 ; vex_draw_mesh_wire: perspective wireframe of a whole indexed triangle mesh.
 
+.ifndef MESH_SHADED
 .segment "BSS"
 ; Mesh inputs (vex_draw_mesh_wire): vertices in vex_strip_x/y/z, and
 vex_mesh_nv:    .res 1              ; the number of vertices,
@@ -12,6 +13,7 @@ vex_mesh_i:     .res 1              ; vex_draw_mesh_wire: the face being done,
 vex_mesh_eol:   .res 2              ; the end of the edge list
 .align 256
 vex_mesh_mface:      .res 256            ; bit 7 set if face i faces front ($FF: never)
+.endif
 .segment "CODE"
 
 ; vex_draw_mesh_wire: draw a triangle mesh given in camera space as a perspective
@@ -21,7 +23,13 @@ vex_mesh_mface:      .res 256            ; bit 7 set if face i faces front ($FF:
 ; facing decided once (back-face culling, with near-plane cutting), and each
 ; edge drawn once, if a face on either side faces front, clipped at the near
 ; plane and the screen; then one flush.
+.ifdef MESH_FACE_SHADED
+.proc vex_mesh_face_shaded_core
+.elseif .defined(MESH_SHADED)
+.proc vex_mesh_shaded_core
+.else
 .proc vex_draw_mesh_wire
+.endif
         jsr vex_mult_begin
         ldx vex_mesh_nv
         jsr vex_project_verts
@@ -125,11 +133,51 @@ edge:   ldy #2                  ; a face on either side in front?
         lda vex_mesh_mface,x
         ora vex_mesh_mface,y
         bpl next
+.ifdef MESH_FACE_SHADED
+        lda vex_mesh_mface,x
+        bpl only1
+        lda vex_mesh_mface,y
+        bpl only0
+shade_a:
+        lda $FFFF,x
+        clc
+shade_b:
+        adc $FFFF,y
+        lsr a
+        bra color
+only0:
+shade_only0:
+        lda $FFFF,x
+        bra color
+only1:
+shade_only1:
+        lda $FFFF,y
+color:  tax
+shade_map:
+        lda $FFFF,x
+        sta vex_lcolor
+.endif
         ldy #1                  ; edge a-b
         lda (vex_mptr),y
         tax
         lda (vex_mptr)
         tay
+.ifdef MESH_SHADED
+.ifndef MESH_FACE_SHADED
+        phy
+shade_a:
+        lda $FFFF,y
+        clc
+shade_b:
+        adc $FFFF,x
+        lsr a
+        tay
+shade_map:
+        lda $FFFF,y
+        sta vex_lcolor
+        ply
+.endif
+.endif
         lda vex_vfront,y            ; both ends in front and on screen: straight to the line
         and vex_vfront,x
         bpl general

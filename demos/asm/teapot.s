@@ -18,6 +18,9 @@
 
 .include "vera.inc"
 .include "ottervex.inc"
+.ifdef WIRE_LIT
+WIRE_SHADED = 1
+.endif
 
 .segment "CODE"
         jmp start               ; (system.inc: the frame loop)
@@ -35,6 +38,13 @@ NOD     = 18                    ;   by +/- this (256 = a full turn)
 A_YAW   = 0                     ; phase accumulators
 A_NOD   = 1
 NACC    = 2
+.ifdef WIRE_LIT
+WIRE_NFACE = TP_NFACE
+WIRE_NORMALS = tp_normals
+.endif
+.ifdef WIRE_SHADED
+.include "wire_shading.inc"
+.endif
 
 .segment "CODE"
 
@@ -96,6 +106,12 @@ by1:        .res 1
         sta vex_xf_src+1
         jsr vex_xf_dst_strip
         jsr vex_transform
+.ifdef WIRE_LIT
+        jsr light_wire_faces
+.elseif .defined(WIRE_SHADED)
+        ldx #TP_NVERT
+        jsr depth_wire_shades
+.endif
 
         ; Draw the mesh.
         lda #TP_NVERT
@@ -116,7 +132,13 @@ by1:        .res 1
         sta vex_mesh_edges+1
         lda #$77
         sta vex_mesh_color
+.ifdef WIRE_LIT
+        jsr vex_draw_mesh_wire_face_shaded
+.elseif .defined(WIRE_SHADED)
+        jsr vex_draw_mesh_wire_shaded
+.else
         jsr vex_draw_mesh_wire
+.endif
 
         ; The rectangle this frame drew in, for the erase next time round the buffers: every
         ; line runs between projected vertices, which are on screen here (the teapot stays

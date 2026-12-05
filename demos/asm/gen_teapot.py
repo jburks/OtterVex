@@ -19,6 +19,11 @@ usage: gen_teapot.py [-n N] output.inc   (N = 2 by default; 3 needs more than 24
 import argparse
 import math
 import re
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.obj_to_asm import Mesh, face_normals
 
 DATA = 'assets/teapot_bezier'
 RADIUS = 100                     # largest vertex distance from the centre
@@ -176,6 +181,14 @@ def main():
     out.append('tp_edges:')
     for i in range(0, len(edges), 6):
         out.append('        .byte ' + ',  '.join(f'{a},{b},${f0:02X},${f1:02X}' for a, b, f0, f1 in edges[i:i + 6]))
+    normals = face_normals(Mesh(verts, faces, edges, [], len(patches)))
+    out += ['.ifdef WIRE_LIT', 'tp_normals:']
+    for k in range(3):
+        for kind in ('.lobytes', '.hibytes'):
+            vals = [v[k] for v in normals]
+            for i in range(0, len(vals), 16):
+                out.append(f'        {kind} ' + ', '.join(str(x) for x in vals[i:i + 16]))
+    out.append('.endif')
     with open(args.output, 'w') as f:
         f.write('\n'.join(out) + '\n')
     print(f'teapot: {len(verts)} vertices, {len(faces)} faces, {len(edges)} edges, all patches wound outward')

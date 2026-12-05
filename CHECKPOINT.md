@@ -1,13 +1,73 @@
 # OtterVeX: vector engine for Commander X16 / OtterX — checkpoint
 
-Status as of 2026-12-04. This records what exists, how to build and test it,
+Status as of 2026-12-05. This records what exists, how to build and test it,
 how the engine works, what was measured, and what to do next. (Kept up to date by the
 session that owns the library; the repo's markdown files are updated with it.)
 
 The project is an **original vector graphics engine** for the X16/OtterX, with
 several demos.
 
-### Latest update (2026-12-04)
+### Face-lit wireframes: phase 2 (2026-12-05)
+
+- Optional `mesh_face_shaded` module / `vex_draw_mesh_wire_face_shaded` consumes
+  caller-provided `vex_mesh_face_shade` and `vex_mesh_face_shade_map` pointers.
+  Two front faces average intensities; a silhouette uses only its front face;
+  a boundary uses its sole front face; two back faces are culled. `$FF` never
+  reads a shade. Zero pointer delegates to the original (+13 cycles).
+  Original and vertex-depth shading paths remain unchanged.
+- Demo-only `wire_lighting.inc` derives a camera headlight in object space once
+  per frame (negative rotation row 2), then computes one VERA dot product per
+  face with static normals. Ambient-to-diffuse shades 3..15 use the same
+  one-time palette/hue ramp. No per-edge or per-face normal rotation.
+  Teapot normals are generated behind `WIRE_LIT`; spaceship needs `--normals`.
+  All 254 faces are supported; camera vertex arrays are preserved.
+- `make {build,run,bench,gif}-teapot-lit` and corresponding spaceship targets;
+  `make profile-mesh-lit`. These are lighting-only variants, not depth+light.
+  `build/teapot-lit.gif` and `build/spaceship-lit.gif` are retimed normal-speed
+  captures, with raw files retained. Four rotation views of each were inspected.
+- Five-angle mean: face-shaded mesh 194,595 versus original 188,068 cycles
+  (+6,527), plus lighting 31,258 cycles for 218 faces (~143/face). Original
+  teapot 239/481 VSYNCs = 29.58 fps; lit teapot and unfiltered lit spaceship
+  each 160/480 = 19.84 fps. Teapot rate is 32.9% below original, 10.4% below
+  phase 1 depth cue. GIF picture counts are not presentation FPS.
+- Focused tests pass: front/front, both silhouettes, both boundary orientations,
+  both-back culling, near/screen clipping, REDRAW erase and zero-hook equivalence;
+  exact normal geometry, signed dot products, ambient/saturation and face bounds;
+  254-face lit models compared pixel-exactly in both 4bpp and 8bpp.
+  Final validation: `make all` passed; `make test` passed all 23 suites
+  (765 s), including the existing renderer, clipping, palette and C API checks.
+
+### Shaded wireframes (2026-12-05)
+
+- Phase 1 implemented: optional `mesh_shaded` module and
+  `vex_draw_mesh_wire_shaded`, per-vertex `0..15` shades and a 16-byte color map.
+  Edge shade is the floor of the endpoint average. The original routine is
+  unchanged; optional shade pointer zero gives identical output (+13 cycles).
+  Both 4bpp duplicated-nibble colors and 8bpp palette indices are tested.
+- Shared demo-only depth cue and one-time gray palette in
+  `demos/asm/wire_shading.inc`; `WIRE_SHADED` gates teapot/spaceship variants.
+  `make {build,run,bench,gif}-teapot-shaded` and corresponding spaceship targets;
+  `make profile-mesh-shaded`. Palette 0 stays black; visible shades use 3..15.
+  Both video modes restore every changed entry. Optional `WIRE_HUE` R/G/B bits
+  choose one hue; gray/white (7) is the default.
+- OBJ `--feature-edges DEGREES` removes shared edges within a dihedral tolerance,
+  retaining boundary edges and all faces/material assignments. Default remains
+  unfiltered; `SPACESHIP_FEATURE_EDGES` opts into Makefile imports. No teapot
+  filtering. Ordinary `make all` still needs no external OBJ.
+- Exact five-angle mean: mesh 188,068 -> 193,778 cycles (+5,710), plus demo
+  depth cue 4,529 cycles for 129 vertices. Normal-speed captures: original
+  teapot 239/481 VSYNCs = 29.58 fps, shaded 179/481 = 22.15 fps (-25.1%);
+  unfiltered shaded spaceship 160/480 = 19.84 fps. Four rotation views of
+  each were visually inspected. GIF picture counts are not presentation FPS.
+  `build/teapot-shaded.gif`, `build/spaceship-shaded.gif`; raw captures retained.
+- Focused tests cover pixel-exact edge colors on fast/near/screen paths,
+  REDRAW erase, zero-hook equivalence, signed/clamped depth for all 248 slots,
+  actual teapot shade variation, palette restoration, 8bpp and converter CLI.
+  Final validation: `make all` passed; `make test` passed all 23 suites
+  (562 s), including the existing filled/clipped spaceship and C API checks.
+  Face-intensity shading was subsequently implemented in phase 2 above.
+
+### Previous update (2026-12-04)
 
 - New `demos/asm/sputnik-clip.s` / `make {build,run,bench,gif}-sputnik-clip`
   demonstration uses the existing Sputnik model and filled renderer, not sprites.
@@ -771,9 +831,12 @@ Deferred from the OBJ/spaceship work:
 - **Library filled-mesh API:** the filled spaceship's projection, depth sorting and lighting are demo code in
   `demos/asm/spaceship.s`; a reusable `vex_` routine does not exist.
 - **Lighting and shading in a higher-level 3D rendering API:** face normals, light direction, shade-to-palette
-  mapping and palette setup (all demo code in `spaceship.s` today) would live in a layer above the core. Design
+  mapping and palette setup (demo code in `spaceship.s` / `wire_lighting.inc` today) would live in a layer above the core. Design
   rule: the core triangle renderer (`vex_draw_triangle` and the strip routines) stays purely a renderer, taking
   a color index and knowing nothing about lights, normals or materials.
+  Wireframe depth cueing, caller-computed per-face lighting, both optional shade
+  consumers, front-face averaging and silhouette/boundary rules are done
+  (2026-12-05). A reusable higher-level lighting API remains future work.
 - **Filled-mesh near-plane clipping:** the demo relies on camera depth 330 keeping the model in front of the near plane.
 - **Better hidden-surface handling:** centroid painter's ordering is wrong for intersecting or depth-overlapping triangles.
 - **Hardware validation** of filled-triangle clipping and both spaceship demos (only the earlier demos have run on hardware).
